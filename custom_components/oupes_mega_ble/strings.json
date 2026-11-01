@@ -89,12 +89,14 @@
           "device_key": "Device Key (10 hex characters)",
           "wifi_ssid": "WiFi Network Name (SSID)",
           "wifi_psk": "WiFi Password",
+          "wifi_bssid": "Access Point BSSID (optional)",
           "go_back": "← Go back and choose a different method"
         },
         "data_description": {
           "device_key": "A random key has been pre-filled. You can keep it or enter your own 10-character hex key.",
           "wifi_ssid": "Only used to hand your network to the station so the **vendor app and cloud** can reach it. Home Assistant keeps using Bluetooth afterwards, so leaving this blank costs you nothing. **Not available on Guardian / D5 V2 stations.**",
           "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses.",
+          "wifi_bssid": "Optional. Enter the target access point MAC (for example, AA:BB:CC:DD:EE:FF). May be needed when switching networks.",
           "go_back": "Check this and click Submit to return to the method selection screen."
         }
       },
@@ -159,7 +161,8 @@
           "device_key": "Device Key",
           "rerun_pairing": "Re-run BLE pairing (requires pairing mode)",
           "wifi_ssid": "WiFi Network Name (SSID)",
-          "wifi_psk": "WiFi Password"
+          "wifi_psk": "WiFi Password",
+          "wifi_bssid": "Access Point BSSID (optional)"
         },
         "data_description": {
           "name": "Shown in Home Assistant. Changing it does not rename existing entities.",
@@ -167,7 +170,8 @@
           "device_key": "The existing 10-character hex key is pre-filled. Keep it to re-pair as the same device; change it only if you want to program a new key.",
           "rerun_pairing": "Runs the full claim sequence (about 20 seconds). The device must be in pairing mode. Leave unchecked to only re-send credentials.",
           "wifi_ssid": "Only used to hand your network to the station so the **vendor app and cloud** can reach it. Home Assistant keeps using Bluetooth afterwards, so leaving this blank costs you nothing. **Not available on Guardian / D5 V2 stations.**",
-          "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses."
+          "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses.",
+          "wifi_bssid": "Optional. Target AP MAC in AA:BB:CC:DD:EE:FF format. May be required when changing networks."
         }
       },
       "reconfigure_pairing": {
@@ -270,6 +274,7 @@
       "cloud_login_failed": "Cloud login failed. Check the email and password, and make sure this is the account the station was added to. You can also go back and try a different method.",
       "confirm_required": "Tick the box to confirm the station is factory-reset.",
       "invalid_address": "Invalid Bluetooth MAC address format. Use XX:XX:XX:XX:XX:XX.",
+      "invalid_bssid": "Enter a valid access point BSSID (for example, AA:BB:CC:DD:EE:FF).",
       "invalid_device_key": "Device key must be exactly 10 hexadecimal characters (e.g. bd236b1695).",
       "invalid_open_id": "openId must be at most 32 characters - it is written into a fixed-size field of the authentication packet.",
       "invalid_user_id": "That is not a usable user ID. It is the numeric id of the Cleanergy account the station was paired with, and it is not shown anywhere in the Cleanergy app. An existing entry in Home Assistant reports it - open the cog on the OUPES card, then Configure - and a vendor password login returns it as `uid`.",
