@@ -34,6 +34,7 @@ from .protocol import (
     battery_status as compute_battery_status,
     missing_energy_wh,
     runtime_estimate_minutes,
+    pack_voltage_v,
     stored_energy_wh,
     time_to_full_minutes,
     net_input_charge_rate_w,
@@ -406,11 +407,11 @@ _PRODUCT_SENSOR_NAMES: dict[str, dict[str, str]] = {
 
 
 def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
-    """Return the five sensor descriptions for one ext-battery slot.
+    """Return the sensor descriptions for one ext-battery slot.
 
-    Five per slot is what the live entity registry confirms on a three-pack unit
-    (15 slot entities + 29 station entities = 44), which is also why the total entity
-    count moves when a pack is added or removed.
+    Six per slot since v1.4.24: voltage joins the five the live entity registry
+    confirmed on a three-pack unit (18 slot entities + 29 station entities = 47),
+    which is also why the total entity count moves when a pack is added or removed.
     """
     display_name = f"External Battery {slot}"
     return [
@@ -424,6 +425,22 @@ def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
             native_unit_of_measurement=PERCENTAGE,
             # Raw value is direct battery % (0-100).
             # Confirmed: raw 15 = 15% after a few hours of charging.
+        ),
+        OUPESSensorDescription(
+            key=f"ext_battery_{slot}_voltage",
+            attr=78,
+            slot=slot,
+            name=f"{display_name} Voltage",
+            device_class=SensorDeviceClass.VOLTAGE,
+            state_class=SensorStateClass.MEASUREMENT,
+            native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+            suggested_display_precision=2,
+            # Attr 78 is multiplexed (see protocol.pack_voltage_v): the runtime
+            # sentinel and the unidentified 8,000-30,000 band both yield None,
+            # so this entity is UNKNOWN whenever the pack is not reporting
+            # millivolts. That is the protocol, not a decode bug - read the
+            # Runtime entity in those stretches instead.
+            value_fn=pack_voltage_v,
         ),
         OUPESSensorDescription(
             key=f"ext_battery_{slot}_runtime",

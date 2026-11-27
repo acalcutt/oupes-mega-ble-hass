@@ -309,6 +309,7 @@ retrieved key is saved.
 | Battery Status | derived | — | One word — **Charging / Discharging / Full / Idle** — from the same net-input math as the time sensors, so it can never contradict an `unknown` next to it; it explains *why* there is no minute estimate (e.g. "Idle — not charging") |
 | Main Unit Temperature | 32 | °F | Internal temperature (÷10; e.g. raw 963 → 96.3 °F) |
 | External Battery 1–N Runtime | 78 | min | Per battery module. Clamped to the configured runtime cap (default 5940 min / 99 h) when charging or idle. |
+| External Battery 1–N Voltage | 78 | V | Per module pack voltage (mV ÷ 1000; e.g. 53025 → 53.02 V). Attr 78 is **multiplexed by value range** — 0–5,940 is runtime in minutes, 44,000–58,500 is millivolts, 8,000–30,000 is unidentified. Only the millivolt band becomes a reading (`protocol.pack_voltage_v`); otherwise the entity is **unknown**, which is the protocol and not a decode failure. No equivalent register exists for the main unit's own pack. |
 | External Battery 1–N Charge | 79 | % | Direct battery percentage (raw value = %) |
 | External Battery 1–N Temperature | 80 | °F | Per module temperature (÷10; e.g. 878 → 87.8 °F) |
 | Connected Expansion Batteries | 51 | — | Count of connected expansion battery packs (0–2 on Mega 1). On models that do not answer attr 51 unless queried, this is derived from the slots reporting per-pack telemetry, so it still follows packs being added or removed |

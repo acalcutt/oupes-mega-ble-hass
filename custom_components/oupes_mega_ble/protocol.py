@@ -94,6 +94,33 @@ EXT_BATTERY_MAP: dict[int, tuple[str, str]] = {
     80: ("Temperature",                 "F/10"),  # external battery temperature x0.1 deg F (e.g. 878 -> 87.8 deg F) - confirmed vs app display
 }
 
+# Attr 78 is MULTIPLEXED by value range (see the 78 note in EXT_BATTERY_MAP):
+#   0 - 5,940      per-pack remaining runtime in minutes (5,940 = the 99 h
+#                  charging/idle sentinel)
+#   44,000-58,500  pack voltage in MILLIVOLTS (53,025 = 53.025 V)
+#   8,000-30,000   unidentified; values ~1,690 apart, possibly time-to-full
+# Only the millivolt band may become a voltage reading. A runtime sentinel or
+# an unidentified value is None here, never a guess: publishing a sentinel as
+# 59.4 V would put a number nobody can act on in front of the owner, which is
+# the failure mode this module refuses everywhere else.
+PACK_MV_MIN = 40_000
+PACK_MV_MAX = 60_000
+
+
+def pack_voltage_v(raw: object) -> float | None:
+    """Pack voltage in volts from a multiplexed attr-78 reading, or None.
+
+    Returns None for the runtime band, the unidentified band and anything
+    that is not a plain int (bool included - True would otherwise read
+    0.001 V through plain arithmetic).
+    """
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    if not PACK_MV_MIN <= raw <= PACK_MV_MAX:
+        return None
+    return round(raw / 1000.0, 2)
+
+
 # Convenience set of attrs that should become binary sensors
 BOOL_ATTRS = {attr for attr, (_, unit) in ATTR_MAP.items() if unit == "bool"}
 

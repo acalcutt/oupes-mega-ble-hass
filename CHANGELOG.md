@@ -8,6 +8,20 @@ This fork tracks
 [`acalcutt/oupes-mega-ble-hass`](https://github.com/acalcutt/oupes-mega-ble-hass)
 (MIT) and keeps its integration domain, so releases are drop-in upgrades.
 
+## Unreleased
+
+* **Per-pack voltage (External Battery 1-N Voltage).** Attr 78 was already being
+  decoded but only ever read as a runtime: the millivolt band of that multiplexed
+  field was discarded, so a pack's terminal voltage was invisible on a homelab
+  that has four packs and no other way to see it. `protocol.pack_voltage_v`
+  publishes 44,000-58,500 as volts (53,025 -> 53.02 V) and refuses everything
+  else: the 5,940 min charging/idle sentinel, the unidentified 8,000-30,000 band,
+  non-int and bool inputs. The entity is therefore **intermittent by design** -
+  unknown whenever the pack is reporting minutes instead of millivolts - and the
+  README table says so. No equivalent register exists for the main unit's pack.
+  Six entities per slot now (18 slot entities + 29 station = 47 on a three-pack
+  unit).
+
 ## 1.4.23 - 2026-11-08 (owner field data 2026-10-29 to 2026-11-08)
 
 * **State-of-charge plausibility guard.**  Combined Battery Reserve published
