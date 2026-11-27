@@ -880,6 +880,21 @@ def _derive_ext_count(ext_batteries: dict | None) -> int | None:
 # uncaptured: if it does not report 115 the pair is invisible (missing dpid);
 # whether it reports one input's voltage or a packed pair is an open field
 # question - see the V1 field-test checklist.
+# Sensors whose attribute has only ever been seen on the Guardian / D5 V2 ("WP")
+# firmware family, but which are not about the WP-only packed registers - so they
+# get their own gate rather than joining the set above.
+#
+# reported_time_to_full (attr 83): observed counting down on the owner's Guardian
+# 6000 V2 across four days of capture. Nothing in the Mega captures carries an
+# attr 83 at all, so publishing the entity there would create a permanently
+# Unknown sensor - the exact failure _WP_ONLY_SENSOR_KEYS exists to prevent.
+_GUARDIAN_ONLY_SENSOR_KEYS = frozenset(
+    {
+        "reported_time_to_full",
+    }
+)
+
+
 _WP_ONLY_SENSOR_KEYS = frozenset(
     {
         "dc_input_1_power",
@@ -940,7 +955,8 @@ async def async_setup_entry(
     async_add_entities(
         OUPESMegaSensor(coordinator, _resolve(desc), entry)
         for desc in SENSOR_DESCRIPTIONS
-        if wp_family or desc.key not in _WP_ONLY_SENSOR_KEYS
+        if (wp_family or desc.key not in _WP_ONLY_SENSOR_KEYS)
+        and (wp_family or desc.key not in _GUARDIAN_ONLY_SENSOR_KEYS)
     )
 
     # Ext-battery entities are created on-demand the first time each slot

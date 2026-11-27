@@ -1,34 +1,34 @@
-# Changelog
-
-All notable changes to this fork. Versions are published as [GitHub
-Releases](https://github.com/bandit8623/oupes-mega-ble-hass/releases); HACS users
-get them as soon as the tag exists.
-
-This fork tracks
-[`acalcutt/oupes-mega-ble-hass`](https://github.com/acalcutt/oupes-mega-ble-hass)
-(MIT) and keeps its integration domain, so releases are drop-in upgrades.
-
 ## Unreleased
 
-* **Reported Time To Full (attr 83).** The station answers "how long until
-  full" itself and nothing read the field. In a four-day capture it counted
-  down one unit per minute through a 66 %-to-100 % charge (114 -> 0) and read 0
-  in every non-charging state, so the entity says **Not charging** / **Full**
+* **Time To Full (Reported) - attr 83.** The station answers "how long until
+  full" itself and nothing read the field. In a four-day capture it counted down
+  one unit per minute through a 66 %-to-100 % charge (114 -> 0) and read 0 in
+  every non-charging state, so the entity says **Not charging** / **Full**
   rather than Unknown, driven by Battery Status so it can never contradict the
-  sensor beside it. It sits next to the modelled `Time To Full Charge` on
-  purpose: two methods for one question, and a disagreement between them is
-  the finding.
-* **Per-pack voltage (External Battery 1-N Voltage).** Attr 78 was already being
-  decoded but only ever read as a runtime: the millivolt band of that multiplexed
-  field was discarded, so a pack's terminal voltage was invisible on a homelab
-  that has four packs and no other way to see it. `protocol.pack_voltage_v`
+  sensor beside it. Guardian / D5 V2 only (`_GUARDIAN_ONLY_SENSOR_KEYS`): no
+  Mega capture contains an attr 83, and a permanently-Unknown entity is worse
+  than no entity - the same rule the WP-only sensors already follow.
+* **Time To Full renamed by method, not circumstance.** `Time To Full Charge`
+  is now **`Time To Full (Estimated)`** (inlet watts x measured efficiency,
+  computed here) beside **`Time To Full (Reported)`**. Names only: entity_ids
+  and their history are untouched, so the two remain directly comparable, and a
+  disagreement between them is the finding rather than a rounding argument.
+* **Per-pack voltage - `External Battery 1-N Voltage`, disabled by default.**
+  Attr 78 was already decoded but only ever read as a runtime, so the millivolt
+  band of that multiplexed field was discarded. `protocol.pack_voltage_v`
   publishes 44,000-58,500 as volts (53,025 -> 53.02 V) and refuses everything
-  else: the 5,940 min charging/idle sentinel, the unidentified 8,000-30,000 band,
-  non-int and bool inputs. The entity ships **disabled by default**: with the field this rare there is nothing to read day to day, and per-pack balance sensors answer the everyday question. It is therefore **intermittent by design** -
-  unknown whenever the pack is reporting minutes instead of millivolts - and the
-  README table says so. No equivalent register exists for the main unit's pack.
-  Six entities per slot now (18 slot entities + 29 station = 47 on a three-pack
-  unit).
+  else: the 5,940 min charging/idle sentinel, the unidentified 8,000-30,000
+  band, non-int and bool inputs. It ships disabled because the field is not an
+  instrument: in the same four-day capture the pack sat at 100 % for 183,095
+  attr-78 frames and reported millivolts in only 3,812 of them, in the same
+  `cmd1`/packet-0 shape as the runtime, so there is no query that provokes a
+  reading and its absence means nothing. Enable it for a full-charge check; use
+  per-pack SoC for anything daily. No equivalent register exists for the main
+  unit's own pack.
+
+**Upgrading from 1.4.23:** no entity_ids change. Two entities are new
+(`Time To Full (Reported)`, and one voltage sensor per pack - disabled). On a
+non-Guardian model only the voltage sensors appear.
 
 ## 1.4.23 - 2026-11-08 (owner field data 2026-10-29 to 2026-11-08)
 
