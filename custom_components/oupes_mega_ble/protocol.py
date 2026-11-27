@@ -1023,6 +1023,35 @@ def stored_energy_wh(
     return round(wh_unit * sum(vals) / 100, 1)
 
 
+def reported_time_to_full(raw: object, status: str | None) -> str | None:
+    """Words for the firmware's own minutes-to-full charge (attr 83).
+
+    Field evidence, owner capture 2026-10-16 to 2026-10-20 (357,730 frames):
+    attr 83 counts down one unit per minute during a charge (114 -> 0 across a
+    66 %-to-100 % run), and reads 0 whenever the station is not charging. So a
+    0 is not "no data" - it is "nothing to count down", and saying so is more
+    useful than publishing Unknown beside a station that is plainly idle.
+
+    The label follows Battery Status rather than guessing from the number, so
+    it can never contradict the sensor next to it:
+      Full           -> "Full"
+      Idle/Discharge -> "Not charging"
+      Charging       -> "1h 54m" / "38m"
+    status None (nothing reported) -> None: no label beats a wrong one.
+    """
+    if status is None or raw is None:
+        return None
+    if status == "Full":
+        return "Full"
+    if status != "Charging":
+        return "Not charging"
+    if not isinstance(raw, int) or isinstance(raw, bool):
+        return None
+    total = max(0, raw)
+    hours, minutes = divmod(total, 60)
+    return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+
+
 def runtime_estimate_minutes(energy_wh: float | None, net_drain_w: object) -> float | None:
     """Hours-and-minutes left from the measured NET battery drain, or None
     when meaningless.

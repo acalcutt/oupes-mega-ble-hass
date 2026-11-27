@@ -35,6 +35,7 @@ from .protocol import (
     missing_energy_wh,
     runtime_estimate_minutes,
     pack_voltage_v,
+    reported_time_to_full,
     stored_energy_wh,
     time_to_full_minutes,
     net_input_charge_rate_w,
@@ -168,6 +169,19 @@ SENSOR_DESCRIPTIONS: tuple[OUPESSensorDescription, ...] = (
         attr=21,
         name="Time To Full Charge",
         icon="mdi:timer-plus",
+    ),
+    OUPESSensorDescription(
+        # The station's OWN minutes-to-full (attr 83), decoded since v1.4.24.
+        # Text, like every other duration here, and it says "Not charging"
+        # instead of Unknown when there is nothing to count down - attr 83 is 0
+        # whenever the station is idle or discharging, so Unknown would be a
+        # refusal with no information in it. Kept beside "Time To Full Charge"
+        # (modelled) so the two can be compared: same question, different
+        # method, and the disagreement is the useful signal.
+        key="reported_time_to_full",
+        attr=83,
+        name="Reported Time To Full",
+        icon="mdi:timer-sand-complete",
     ),
     OUPESSensorDescription(
         # Plain-text companion of the two time sensors: when they rightly
@@ -437,9 +451,16 @@ def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
             suggested_display_precision=2,
             # Attr 78 is multiplexed (see protocol.pack_voltage_v): the runtime
             # sentinel and the unidentified 8,000-30,000 band both yield None,
-            # so this entity is UNKNOWN whenever the pack is not reporting
-            # millivolts. That is the protocol, not a decode bug - read the
-            # Runtime entity in those stretches instead.
+            # so this entity is UNKNOWN unless the pack happens to be reporting
+            # millivolts. DISABLED BY DEFAULT (2026-11-27) because the field is
+            # not a usable instrument: in a four-day capture the pack sat at
+            # 100 % for 183,095 frames and reported millivolts in only 3,812 of
+            # them, in the same packet type as the runtime - there is no query
+            # to send that provokes it. Absence therefore means nothing (not
+            # "not full"), so the honest reading is a diagnostic you switch on
+            # for a full charge, not a gauge. Per-pack balance sensors cover
+            # the everyday question.
+            entity_registry_enabled_default=False,
             value_fn=pack_voltage_v,
         ),
         OUPESSensorDescription(
@@ -774,6 +795,15 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
             total = int(round(minutes))
             h, m = divmod(total, 60)
             return f"{h}h {m:02d}m" if h else f"{m}m"
+        if desc.key == "reported_time_to_full":
+            return reported_time_to_full(
+                self.coordinator.data["attrs"].get(83),
+                compute_battery_status(
+                    self.coordinator.product_series,
+                    self.coordinator.data["attrs"],
+                    self.coordinator.data.get("ext_batteries"),
+                ),
+            )
         if desc.key == "battery_status":
             return compute_battery_status(
                 self.coordinator.product_series,

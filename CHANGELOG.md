@@ -10,13 +10,21 @@ This fork tracks
 
 ## Unreleased
 
+* **Reported Time To Full (attr 83).** The station answers "how long until
+  full" itself and nothing read the field. In a four-day capture it counted
+  down one unit per minute through a 66 %-to-100 % charge (114 -> 0) and read 0
+  in every non-charging state, so the entity says **Not charging** / **Full**
+  rather than Unknown, driven by Battery Status so it can never contradict the
+  sensor beside it. It sits next to the modelled `Time To Full Charge` on
+  purpose: two methods for one question, and a disagreement between them is
+  the finding.
 * **Per-pack voltage (External Battery 1-N Voltage).** Attr 78 was already being
   decoded but only ever read as a runtime: the millivolt band of that multiplexed
   field was discarded, so a pack's terminal voltage was invisible on a homelab
   that has four packs and no other way to see it. `protocol.pack_voltage_v`
   publishes 44,000-58,500 as volts (53,025 -> 53.02 V) and refuses everything
   else: the 5,940 min charging/idle sentinel, the unidentified 8,000-30,000 band,
-  non-int and bool inputs. The entity is therefore **intermittent by design** -
+  non-int and bool inputs. The entity ships **disabled by default**: with the field this rare there is nothing to read day to day, and per-pack balance sensors answer the everyday question. It is therefore **intermittent by design** -
   unknown whenever the pack is reporting minutes instead of millivolts - and the
   README table says so. No equivalent register exists for the main unit's pack.
   Six entities per slot now (18 slot entities + 29 station = 47 on a three-pack
