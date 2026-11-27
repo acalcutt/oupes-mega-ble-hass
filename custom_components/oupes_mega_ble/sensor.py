@@ -167,7 +167,7 @@ SENSOR_DESCRIPTIONS: tuple[OUPESSensorDescription, ...] = (
         # when full, idle, discharging, or beyond a week.
         key="time_to_full",
         attr=21,
-        name="Time To Full Charge",
+        name="Time To Full (Estimated)",
         icon="mdi:timer-plus",
     ),
     OUPESSensorDescription(
@@ -180,7 +180,7 @@ SENSOR_DESCRIPTIONS: tuple[OUPESSensorDescription, ...] = (
         # method, and the disagreement is the useful signal.
         key="reported_time_to_full",
         attr=83,
-        name="Reported Time To Full",
+        name="Time To Full (Reported)",
         icon="mdi:timer-sand-complete",
     ),
     OUPESSensorDescription(
