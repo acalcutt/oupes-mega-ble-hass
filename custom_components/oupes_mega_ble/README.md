@@ -470,8 +470,8 @@ board values are written and the Cleanergy app reflects them within a few second
 
 | Entity | DPID | Unit | Range | Notes |
 |--------|------|------|-------|-------|
-| Lower Discharge Limit | 66 | % | 0–100 | Station stops discharging here and the house falls to grid. App recommends 10 % |
-| Upper Charge Limit | 67 | % | 0–100 | Hard ceiling the **station itself** enforces - independent of Home Assistant, so it holds even if HA is down. App recommends 90 % |
+| Lower Discharge Limit | 66 | % | 0–100 | Station stops discharging here and the house falls to grid. App recommends 10 %. Set it **high** and the loads drop to grid much earlier - reversible from the same entity |
+| Upper Charge Limit | 67 | % | 0–100 | Hard ceiling the **station itself** enforces - independent of Home Assistant, so it holds even if HA is down. App recommends 90 %. Set it **below the current SoC** and the station simply stops charging until the pack falls under it |
 | Night Mode Window Start / End | 65 | time | 00:00–23:59 | One register, `(end << 16) | start` in minutes from midnight; a write re-packs the pair so setting one end never clobbers the other. End wraps past midnight |
 | Energy Backup reserve | 60 | % | 15–100 | **Read-only here.** The percentage is register 60 (proven), but the on/off toggle writes no register in 27–160 and appears to be app/cloud state. Its own help text says the station charges from AC + solar below this threshold, so enabling it can buy grid power |
 
