@@ -13,6 +13,7 @@ every release tag in this repo actually has a CHANGELOG section - the same
 section the automation pastes into the release notes.
 """
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -66,6 +67,17 @@ def test_changelog_and_tags_agree():
     text = CHANGELOG.read_text(encoding="utf-8")
     entries = set(re.findall(r"^## (\d+\.\d+\.\d+) -", text, re.M))
     tags = {t.removeprefix("v") for t in out.split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)}
+
+    # Only compare against tags up to the version this tree declares. Tags are
+    # repository-wide, so an OLD commit re-run after later releases would
+    # otherwise "fail" for tags that did not exist when it was written - the
+    # v1.4.24 run did exactly that once v1.4.25 and v1.4.26 were tagged.
+    manifest = json.loads((ROOT / "custom_components" / "oupes_mega_ble" / "manifest.json").read_text(encoding="utf-8"))
+    here = tuple(int(p) for p in manifest["version"].split("."))
+    def at_or_below(v: str) -> bool:
+        return tuple(int(p) for p in v.split(".")) <= here
+    entries = {e for e in entries if at_or_below(e)}
+    tags = {t for t in tags if at_or_below(t)}
 
     missing_entry = sorted(tags - entries)
     assert not missing_entry, (
