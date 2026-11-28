@@ -139,6 +139,52 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
         native_max_value=100,
         native_step=5,
     ),
+    # -- Energy Management limits (%) ---------------------------------------
+    OUPESNumberDescription(
+        key="lower_discharge_limit",
+        dpid=66,
+        name="Lower Discharge Limit",
+        icon="mdi:battery-arrow-down-outline",
+        native_unit_of_measurement="%",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=100,
+        native_step=1,
+    ),
+    OUPESNumberDescription(
+        key="upper_charge_limit",
+        dpid=67,
+        name="Upper Charge Limit",
+        icon="mdi:battery-arrow-up-outline",
+        native_unit_of_measurement="%",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=100,
+        native_step=1,
+    ),
+    # -- ECO auto-off delays (seconds) --------------------------------------
+    OUPESNumberDescription(
+        key="ac_eco_time",
+        dpid=114,
+        name="AC ECO Auto-Off Delay",
+        icon="mdi:timer-leaf-outline",
+        native_unit_of_measurement="s",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=3600,
+        native_step=30,
+    ),
+    OUPESNumberDescription(
+        key="dc_eco_time",
+        dpid=115,
+        name="DC ECO Auto-Off Delay",
+        icon="mdi:timer-leaf-outline",
+        native_unit_of_measurement="s",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=3600,
+        native_step=30,
+    ),
 )
 
 

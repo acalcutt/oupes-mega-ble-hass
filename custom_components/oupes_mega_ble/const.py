@@ -160,6 +160,19 @@ _MEGA_SETTINGS: frozenset[int] = frozenset({
 # Guardian series: same as Mega but also has a physical XT90 DC output port.
 _GUARDIAN_SETTINGS: frozenset[int] = _MEGA_SETTINGS | frozenset({
     48,   # XT90 standby timeout (Guardian has 12V/24V XT90 output; Mega does not)
+    # Energy Management (2026-11-27, confirmed by walking the value in the app):
+    # 66 = Lower Discharge Limit %, 67 = Upper Charge Limit %. Both read back over
+    # Cmd2 - 67 tracked 90 -> 95 -> 82 -> 95 as the slider was moved - and the app's
+    # Settings > Energy Management screen shows the same two numbers.
+    66,
+    67,
+    # ECO (110-115) deliberately NOT enabled here, 2026-11-27: the Cleanergy app's
+    # Settings screen on a Guardian 6000 V2 offers Energy Management, Scheduled
+    # Tasks, AC Charging Power, Standby Time, Breathing Light, Silent Mode, Night
+    # Mode and the Advanced block - no ECO section at all. Enabling 110-115 made six
+    # entities appear reading 600 W against a declared 0-100 W range and a 1 s
+    # auto-off delay, i.e. the DPIDs are answering with something else on this
+    # firmware. Do not re-enable without a capture of the app writing them.
 })
 
 # Exodus series: ECO mode visible in DeviceSettingFragment for Hr9Uhd/pba1j6/IDaSL8.
