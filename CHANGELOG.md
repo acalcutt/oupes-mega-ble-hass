@@ -1,3 +1,11 @@
+## Unreleased
+
+* **Energy Backup Reserve (dpid 60), Guardian only.** The percentage the station holds back for
+  outages. Written from HA after enabling the feature in the Cleanergy app - the on/off toggle itself
+  is app/cloud state and writes no BLE register, so the entity documents that step rather than
+  pretending to control it. Its own help text warns the station charges from AC + solar below the
+  threshold, which can mean buying grid power.
+
 ## 1.4.24 - 2026-11-28 (owner field data 2026-11-27 to 2026-11-28)
 
 * **Time To Full (Reported) - attr 83.** The station answers "how long until

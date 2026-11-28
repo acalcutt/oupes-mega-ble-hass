@@ -139,6 +139,18 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
         native_max_value=100,
         native_step=5,
     ),
+    # -- Energy Backup reserve (%) ------------------------------------------
+    OUPESNumberDescription(
+        key="energy_backup_reserve",
+        dpid=60,
+        name="Energy Backup Reserve",
+        icon="mdi:battery-lock-open",
+        native_unit_of_measurement="%",
+        mode=NumberMode.BOX,
+        native_min_value=15,
+        native_max_value=100,
+        native_step=5,
+    ),
     # -- Energy Management limits (%) ---------------------------------------
     OUPESNumberDescription(
         key="lower_discharge_limit",
