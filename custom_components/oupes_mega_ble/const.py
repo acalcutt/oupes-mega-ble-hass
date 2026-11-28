@@ -165,7 +165,9 @@ _GUARDIAN_SETTINGS: frozenset[int] = _MEGA_SETTINGS | frozenset({
     # Cmd2 - 67 tracked 90 -> 95 -> 82 -> 95 as the slider was moved - and the app's
     # Settings > Energy Management screen shows the same two numbers.
     64,   # Night Mode on/off (2026-11-27: proven on -> 64 = 1, and 63 goes to 1 too)
-    65,   # Night Mode time window (encoding still unknown - see the settings map)
+    65,   # Night Mode window, DECODED 2026-11-27: (end << 16) | start, both minutes
+    #       from midnight. App 23:10-00:30(+1) -> 1,967,470 = (30 << 16) | 1390 exactly.
+    #       Earlier 88,212,795 = start 22:19 / end 22:26. Exposed read-only for now.
     66,
     67,
     # 27 = output port memory bitmask (proven 2026-11-27: 3 -> 0 -> 3 with the

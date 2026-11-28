@@ -174,6 +174,24 @@ def _int_byte_size(value: int) -> int:
     return 4
 
 
+def unpack_night_window(raw: object) -> tuple[int, int] | None:
+    """(start, end) minutes-of-day from the Night Mode window register (dpid 65).
+
+    Decoded from the app on 2026-11-27: 65 = (end << 16) | start, both minutes from
+    midnight. The app's 23:10 - 00:30 (+1 day) read back as (30 << 16) | 1390 =
+    1,967,470, i.e. an exact match, and an earlier value of 88,212,795 was
+    start 22:19 / end 22:26. There is no flag for the end wrapping past midnight.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return None
+    return raw & 0xFFFF, (raw >> 16) & 0xFFFF
+
+
+def pack_night_window(start_min: int, end_min: int) -> int:
+    """Inverse of unpack_night_window. Minutes are wrapped into one day."""
+    return ((end_min % 1440) << 16) | (start_min % 1440)
+
+
 def build_setting_command(dpid: int, value: int) -> bytes:
     """Build a 20-byte BLE Cmd3 packet that writes a single device setting.
 

@@ -102,7 +102,7 @@ def _install_ha_stubs() -> None:
         "homeassistant.const",
         Platform=types.SimpleNamespace(
             SENSOR="sensor", SWITCH="switch", BUTTON="button",
-            BINARY_SENSOR="binary_sensor", NUMBER="number",
+            BINARY_SENSOR="binary_sensor", NUMBER="number", TIME="time",
         ),
         EVENT_HOMEASSISTANT_STOP="homeassistant_stop",
         UnitOfPower=types.SimpleNamespace(WATT="W"),
