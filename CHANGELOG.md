@@ -1,4 +1,4 @@
-## Unreleased
+## 1.4.25 - 2026-11-28
 
 * **Energy Backup Reserve (dpid 60), Guardian only.** The percentage the station holds back for
   outages. Written from HA after enabling the feature in the Cleanergy app - the on/off toggle itself
