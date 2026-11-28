@@ -35,6 +35,7 @@ from .protocol import (
     missing_energy_wh,
     runtime_estimate_minutes,
     pack_voltage_v,
+    pack_voltage_text,
     reported_time_to_full,
     stored_energy_wh,
     time_to_full_minutes,
@@ -462,6 +463,17 @@ def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
             # the everyday question.
             entity_registry_enabled_default=False,
             value_fn=pack_voltage_v,
+        ),
+        OUPESSensorDescription(
+            key=f"ext_battery_{slot}_voltage_text",
+            attr=78,
+            slot=slot,
+            name=f"{display_name} Voltage",
+            icon="mdi:sine-wave",
+            # Companion to the numeric sensor below, which ships disabled. This one is
+            # always visible and explains itself: a voltage when the pack is reporting
+            # millivolts, otherwise "only reported at 100 %".
+            value_fn=pack_voltage_text,
         ),
         OUPESSensorDescription(
             key=f"ext_battery_{slot}_runtime",

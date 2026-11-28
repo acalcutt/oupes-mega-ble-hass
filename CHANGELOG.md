@@ -1,3 +1,12 @@
+## 1.4.26 - 2026-11-28
+
+* **Per-pack voltage now says something when it has nothing to say.** The firmware only reports a pack
+  voltage at 100 % SoC - 3,812 of 357,757 attr-78 frames in the owner's four-day capture - so the
+  numeric sensor reads Unknown almost always and shipped disabled. A text companion,
+  `External Battery N Voltage`, is now enabled by default and reads `53.02 V` when a reading exists
+  and **`only reported at 100 %`** otherwise. Clearer than a blank row, and it does not pretend the
+  field is an instrument. The numeric sensor stays available, still disabled by default.
+
 ## 1.4.25 - 2026-11-28
 
 * **Energy Backup Reserve (dpid 60), Guardian only.** The percentage the station holds back for

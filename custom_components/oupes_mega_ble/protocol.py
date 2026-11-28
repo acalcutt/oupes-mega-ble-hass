@@ -107,6 +107,23 @@ PACK_MV_MIN = 40_000
 PACK_MV_MAX = 60_000
 
 
+def pack_voltage_text(raw: object) -> str | None:
+    """Attr 78 for display: "53.02 V" when the pack is reporting millivolts, otherwise
+    "only reported at 100 %".
+
+    The numeric sensor is honest but useless on a device page: the firmware emits a pack
+    voltage only while that pack sits at 100 % SoC (3,812 of 357,757 attr-78 frames in the
+    four-day capture), so it reads Unknown almost always. Saying why is more useful than
+    showing nothing - but only once the pack has reported at all; None means no data.
+    """
+    if raw is None:
+        return None
+    volts = pack_voltage_v(raw)
+    if volts is None:
+        return "only reported at 100 %"
+    return f"{volts:.2f} V"
+
+
 def pack_voltage_v(raw: object) -> float | None:
     """Pack voltage in volts from a multiplexed attr-78 reading, or None.
 
