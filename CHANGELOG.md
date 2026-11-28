@@ -26,6 +26,29 @@
   per-pack SoC for anything daily. No equivalent register exists for the main
   unit's own pack.
 
+* **Energy Management for the Guardian 6000 V2** - three controls the app has had all
+  along and the integration never did:
+  * **Lower Discharge Limit (66)** and **Upper Charge Limit (67)**, both `number` 0-100 %.
+    Verified on hardware in both directions: 0 -> 10 % and 95 -> 85 -> 100 %, each reflected
+    in the Cleanergy app within a few seconds. The upper limit is the useful one - the
+    **station enforces it itself**, so a charge ceiling no longer depends on Home Assistant
+    being awake or on a relay behaving.
+  * **Night Mode Window Start / End** (`time`, register 65). Decoded from the app:
+    `65 = (end << 16) | start` in minutes from midnight; the app's 23:10 - 00:30 (+1)
+    read back as `(30 << 16) | 1390` exactly. A write re-packs the pair, so setting one end
+    never clobbers the other, and the end may wrap past midnight.
+* **Night Mode (64)** and **Output Port Memory (27)** switches. The latter is a bitmask,
+  not a boolean - 3 means AC + DC memory, 0 means neither - so the setting-switch
+  description grew `on_value`/`off_value`; writing 1 would have silently dropped the DC bit.
+* **Energy Backup reserve (60)** is read back for visibility. Its on/off toggle writes no
+  register in 27-160 (tested with the integration running *and* disabled, so not a BLE
+  contention artefact) and appears to be app/cloud state, so it is not exposed.
+* Guardian-only throughout: `SERIES_SETTINGS` gating means every other series' entity list
+  is unchanged. Nothing here is a power path - all of it is settings.
+* README gained a settings table for the above, a "what the app offers but we do not" list,
+  and two operational notes: the Cleanergy app cannot write while HA holds the BLE link, and
+  the unit's physical switch must be on *Adjust* for the AC-side sliders to move.
+
 **Upgrading from 1.4.23:** no entity_ids change. Two entities are new
 (`Time To Full (Reported)`, and one voltage sensor per pack - disabled). On a
 non-Guardian model only the voltage sensors appear.

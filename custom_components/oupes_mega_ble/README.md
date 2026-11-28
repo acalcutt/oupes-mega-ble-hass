@@ -445,6 +445,8 @@ for "under three hours of backup").
 | Silent Mode | 63 | Fan speed limiting |
 | Breath Light | 58 | Front LED breathing effect |
 | Fast Charge | 105 | On = fast, off = slow (requires AC output off and no grid input) |
+| Night Mode | 64 | Dimmed, quiet display; the station's own time window is the two time entities below |
+| Output Port Memory | 27 | **Not a 0/1 boolean** - writes 3 (AC + DC memory) for on and 0 for off |
 | AC ECO Mode | 110 | Auto-shutoff at low AC load (Exodus series only) |
 | DC ECO Mode | 112 | Auto-shutoff at low DC load (Exodus series only) |
 
@@ -463,9 +465,40 @@ for "under three hours of backup").
 | AC ECO Threshold | 111 | W | 0–100 | Exodus series only |
 | DC ECO Threshold | 113 | W | 0–100 | Exodus series only |
 
-Toggling a switch or setting a number writes the value to the device over BLE.
-The UI updates immediately (optimistic); the device's confirmed response is
+**Energy Management settings** (Guardian 6000 V2, verified on hardware 2026-11-27 —
+board values are written and the Cleanergy app reflects them within a few seconds):
+
+| Entity | DPID | Unit | Range | Notes |
+|--------|------|------|-------|-------|
+| Lower Discharge Limit | 66 | % | 0–100 | Station stops discharging here and the house falls to grid. App recommends 10 % |
+| Upper Charge Limit | 67 | % | 0–100 | Hard ceiling the **station itself** enforces - independent of Home Assistant, so it holds even if HA is down. App recommends 90 % |
+| Night Mode Window Start / End | 65 | time | 00:00–23:59 | One register, `(end << 16) | start` in minutes from midnight; a write re-packs the pair so setting one end never clobbers the other. End wraps past midnight |
+| Energy Backup reserve | 60 | % | 15–100 | **Read-only here.** The percentage is register 60 (proven), but the on/off toggle writes no register in 27–160 and appears to be app/cloud state. Its own help text says the station charges from AC + solar below this threshold, so enabling it can buy grid power |
+
+### What the app offers but this integration does not expose
+
+| App setting | Why not |
+|---|---|
+| Scheduled Tasks | registers not identified |
+| AC Charging Power (dpids 106/113, value in watts) | AC inlet only; needs the unit's physical switch on *Adjust* to change |
+| Device Switch, Auto Connect Mode | toggling them moves no register in 27–160; app/cloud state |
+| AC Output Frequency (61, reads 60 Hz) | deliberately not writable - 50/60 Hz affects clocks, motors and the inverter |
+| Restore Default Settings, Firmware Upgrade | destructive / out of scope |
+
+Toggling a switch, setting a number or setting a time writes the value to the device
+over BLE. The UI updates immediately (optimistic); the device's confirmed response is
 reflected on the next telemetry cycle.
+
+**Two things to know before changing device settings** (learned on a Guardian 6000 V2,
+2026-11-27):
+
+- **The app cannot write while HA holds the BLE link.** If a change made in the Cleanergy
+  app silently reverts, or its toggle will not move, disable this integration in HA,
+  change the setting in the app, then re-enable. Values persist on the station, so reading
+  afterwards is enough.
+- **The unit's physical charge-mode switch matters.** With it on *Fast*, the app's
+  AC Charging Power and Energy Backup controls will not move; set the unit to *Adjust*
+  first. This does not affect anything this integration exposes.
 
 ---
 

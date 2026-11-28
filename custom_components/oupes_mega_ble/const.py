@@ -164,6 +164,10 @@ _GUARDIAN_SETTINGS: frozenset[int] = _MEGA_SETTINGS | frozenset({
     # 66 = Lower Discharge Limit %, 67 = Upper Charge Limit %. Both read back over
     # Cmd2 - 67 tracked 90 -> 95 -> 82 -> 95 as the slider was moved - and the app's
     # Settings > Energy Management screen shows the same two numbers.
+    # 60 = Energy Backup reserve % (proven 2026-11-28 23:31: 5 -> 25 with the app's
+    # slider). The toggle above it writes NO register in 60-160, so the on/off lives
+    # outside that range or in the cloud; the percentage is queried for observation.
+    60,
     64,   # Night Mode on/off (2026-11-27: proven on -> 64 = 1, and 63 goes to 1 too)
     65,   # Night Mode window, DECODED 2026-11-27: (end << 16) | start, both minutes
     #       from midnight. App 23:10-00:30(+1) -> 1,967,470 = (30 << 16) | 1390 exactly.
