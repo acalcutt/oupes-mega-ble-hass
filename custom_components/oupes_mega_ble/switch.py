@@ -166,9 +166,17 @@ class OUPESMegaSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
 
 @dataclass(frozen=True, kw_only=True)
 class OUPESSettingSwitchDescription(SwitchEntityDescription):
-    """Extends SwitchEntityDescription with the BLE DPID to write."""
+    """Extends SwitchEntityDescription with the BLE DPID to write.
+
+    ``on_value``/``off_value`` exist because not every setting is a 0/1 boolean:
+    Output Port Memory (dpid 27) is a bitmask where the app writes 3 for on
+    (AC + DC memory) and 0 for off. Writing 1 there would silently drop the DC
+    bit, so the value written has to come from the description.
+    """
 
     dpid: int = 0
+    on_value: int = 1
+    off_value: int = 0
 
 
 SETTING_SWITCH_DESCRIPTIONS: tuple[OUPESSettingSwitchDescription, ...] = (
@@ -201,6 +209,21 @@ SETTING_SWITCH_DESCRIPTIONS: tuple[OUPESSettingSwitchDescription, ...] = (
         dpid=105,
         name="Fast Charge",
         icon="mdi:lightning-bolt",
+    ),
+    OUPESSettingSwitchDescription(
+        key="night_mode",
+        dpid=64,
+        name="Night Mode",
+        icon="mdi:weather-night",
+    ),
+    OUPESSettingSwitchDescription(
+        key="output_port_memory",
+        dpid=27,
+        name="Output Port Memory",
+        icon="mdi:content-save-cog-outline",
+        # bitmask, not a boolean: 3 = AC + DC memory, 0 = neither
+        on_value=3,
+        off_value=0,
     ),
 )
 
@@ -246,7 +269,9 @@ class OUPESSettingSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
         self._optimistic_state = True
         self.async_write_ha_state()
         self.coordinator.queue_command(
-            build_setting_command(self.entity_description.dpid, 1)
+            build_setting_command(
+                self.entity_description.dpid, self.entity_description.on_value
+            )
         )
         self.hass.async_create_task(self.coordinator.async_request_refresh())
 
@@ -255,7 +280,9 @@ class OUPESSettingSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
         self._optimistic_state = False
         self.async_write_ha_state()
         self.coordinator.queue_command(
-            build_setting_command(self.entity_description.dpid, 0)
+            build_setting_command(
+                self.entity_description.dpid, self.entity_description.off_value
+            )
         )
         self.hass.async_create_task(self.coordinator.async_request_refresh())
 

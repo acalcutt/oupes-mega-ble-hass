@@ -164,8 +164,15 @@ _GUARDIAN_SETTINGS: frozenset[int] = _MEGA_SETTINGS | frozenset({
     # 66 = Lower Discharge Limit %, 67 = Upper Charge Limit %. Both read back over
     # Cmd2 - 67 tracked 90 -> 95 -> 82 -> 95 as the slider was moved - and the app's
     # Settings > Energy Management screen shows the same two numbers.
+    64,   # Night Mode on/off (2026-11-27: proven on -> 64 = 1, and 63 goes to 1 too)
+    65,   # Night Mode time window (encoding still unknown - see the settings map)
     66,
     67,
+    # 27 = output port memory bitmask (proven 2026-11-27: 3 -> 0 -> 3 with the
+    # app's Advanced toggle; bit0/bit1 = AC/DC memory, the app writes both at
+    # once). Queried so the value is on the device page; not yet a switch, because
+    # the platform writes 0/1 and this register needs 3/0.
+    27,
     # ECO (110-115) deliberately NOT enabled here, 2026-11-27: the Cleanergy app's
     # Settings screen on a Guardian 6000 V2 offers Energy Management, Scheduled
     # Tasks, AC Charging Power, Standby Time, Breathing Light, Silent Mode, Night
