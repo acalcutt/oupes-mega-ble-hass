@@ -45,13 +45,13 @@ class OUPESNightWindowDescription(TimeEntityDescription):
 NIGHT_WINDOW_DESCRIPTIONS: tuple[OUPESNightWindowDescription, ...] = (
     OUPESNightWindowDescription(
         key="night_window_start",
-        name="Night Mode Start",
+        name="Night Mode Window Start",
         icon="mdi:weather-night",
         is_start=True,
     ),
     OUPESNightWindowDescription(
         key="night_window_end",
-        name="Night Mode End",
+        name="Night Mode Window End",
         icon="mdi:weather-night",
         is_start=False,
     ),
