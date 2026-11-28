@@ -611,18 +611,29 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             nonlocal current_slot
             if 101 in parsed:
                 slot = parsed[101]
-                current_slot = slot
-                if slot not in ext_batteries:
-                    ext_batteries[slot] = {}
+                # Slot 0 is not a battery. The firmware emits dpid 101 = 0 during
+                # init, before any pack answers, and the old code happily created a
+                # whole "External Battery 0" entity set from it - permanently
+                # unavailable (field report 2026-11-28, Guardian V2 with 3 packs).
+                # Real slots are numbered from 1; ignore anything outside 1..8.
+                if 1 <= slot <= 8:
+                    current_slot = slot
+                    if slot not in ext_batteries:
+                        ext_batteries[slot] = {}
             if 3 in parsed:
                 c_rolling_soc[0] = parsed[3]
             if 22 in parsed:
                 c_rolling_grid[0] = parsed[22]
             for attr, val in parsed.items():
                 if attr in EXT_BATTERY_ATTRS:
-                    ext_batteries[current_slot][attr] = val
-                    if attr == 78:
-                        ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
+                    # Only store per-pack telemetry for a slot that exists. With
+                    # current_slot left at the last valid slot when the firmware
+                    # emits dpid 101 = 0, writing here would silently relabel those
+                    # frames as pack 1.
+                    if current_slot in ext_batteries:
+                        ext_batteries[current_slot][attr] = val
+                        if attr == 78:
+                            ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
                 elif attr != 101:
                     attrs[attr] = val
                     if attr == 30:
@@ -855,18 +866,29 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             got_data = True
             if 101 in parsed:
                 slot = parsed[101]
-                current_slot = slot
-                if slot not in ext_batteries:
-                    ext_batteries[slot] = {}
+                # Slot 0 is not a battery. The firmware emits dpid 101 = 0 during
+                # init, before any pack answers, and the old code happily created a
+                # whole "External Battery 0" entity set from it - permanently
+                # unavailable (field report 2026-11-28, Guardian V2 with 3 packs).
+                # Real slots are numbered from 1; ignore anything outside 1..8.
+                if 1 <= slot <= 8:
+                    current_slot = slot
+                    if slot not in ext_batteries:
+                        ext_batteries[slot] = {}
             if 3 in parsed:
                 rolling_soc[0] = parsed[3]
             if 22 in parsed:
                 rolling_grid[0] = parsed[22]
             for attr, val in parsed.items():
                 if attr in EXT_BATTERY_ATTRS:
-                    ext_batteries[current_slot][attr] = val
-                    if attr == 78:
-                        ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
+                    # Only store per-pack telemetry for a slot that exists. With
+                    # current_slot left at the last valid slot when the firmware
+                    # emits dpid 101 = 0, writing here would silently relabel those
+                    # frames as pack 1.
+                    if current_slot in ext_batteries:
+                        ext_batteries[current_slot][attr] = val
+                        if attr == 78:
+                            ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
                 elif attr != 101:
                     attrs[attr] = val
                     if attr == 30:
