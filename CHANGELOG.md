@@ -1,4 +1,4 @@
-## Unreleased
+## 1.4.24 - 2026-11-28 (owner field data 2026-11-27 to 2026-11-28)
 
 * **Time To Full (Reported) - attr 83.** The station answers "how long until
   full" itself and nothing read the field. In a four-day capture it counted down
