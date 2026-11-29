@@ -371,6 +371,17 @@ permanent. **Cog on the OUPES card → Configure** shows it in the **Cloud userI
 field - the five-digit code step 6 fetched for you - and the Cleanergy app's
 **Settings** (cog) screen always shows it too.
 
+> **Since 1.4.30 the setup flow asks for this once and will not finish until you confirm you have
+> it**, and Settings → Repairs carries a card that verifies the digits you saved. It is not
+> ceremony: on a `WP` station the device key is `md5(user ID)[:10]` and the station accepts no pair
+> it did not get from the vendor app, so that number is the whole recovery credential. It re-adds
+> Home Assistant after a rebuild, an integration reinstall, or if the app stops working.
+>
+> **It cannot undo two things.** Factory-resetting the station, or removing it from the Cleanergy
+> app, makes the station forget the `(user ID, key)` pair it was given, and after that only the app
+> can bind it again. Force-stopping the app or turning the phone's Bluetooth off is safe - the app
+> only has to be off the radio, not off the account.
+
 Re-adding a powered station later is then five digits, no email, no password, no
 internet: power and wake the station, make sure it is still in the Cleanergy app
 on your account with the phone's Bluetooth **off**, open the setup form, and when
