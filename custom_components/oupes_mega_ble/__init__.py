@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
 
 try:  # HA >= 2024.4 exposes the stop signal as a bus event
     from homeassistant.core import BUS_EVENT_HOME_ASSISTANT_STOP as _STOP_EVENT
@@ -17,6 +18,7 @@ except ImportError:  # older cores only have the legacy constant
 from .const import (
     ATTR78_RUNTIME_MAX,
     CONF_ADDRESS,
+    CONF_CODE_SAVED,
     CONF_CONTINUOUS,
     CONF_DEBUG_ATTRS,
     CONF_DEBUG_RAW,
@@ -161,6 +163,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
+    # The five-digit pairing code is the only thing that re-adds a WP station
+    # later (the key is md5(code)[:10]) and the only thing a factory reset
+    # cannot take away. Ask for it once at setup; nag through Repairs until the
+    # person confirms they have it. Entries older than this flag get the card on
+    # their next start, and it clears the moment they verify the digits.
+    _async_sync_code_repair(hass, entry, user_id)
+
     # Release the BLE link at the *first* moment HA begins shutting down.
     # Waiting for async_unload_entry is too late when the supervisor's stop
     # grace expires before unload reaches us (docker restart = ~10 s fuse):
@@ -202,6 +211,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Handle config entry options update (reload)."""
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+def _async_sync_code_repair(
+    hass: HomeAssistant, entry: ConfigEntry, user_id: int
+) -> None:
+    """Raise or clear the "save your pairing code" repair.
+
+    Only WP stations have a user id, so Mega (TT) entries never see this. The
+    issue text deliberately does not contain the number: issue data is stored in
+    .storage/repairs and can surface in diagnostics, and the Configure screen
+    already shows it to whoever is entitled to see it.
+    """
+    issue_id = f"save_code_{entry.entry_id}"
+    if user_id and not entry.options.get(CONF_CODE_SAVED):
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="save_pairing_code",
+            translation_placeholders={"name": entry.title},
+            data={"entry_id": entry.entry_id},
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
