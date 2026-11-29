@@ -456,6 +456,41 @@ the station. **BLE is the only path**, so that is the one to make reliable.
 
 ---
 
+### What survives what (measured, 2026-11-29)
+
+Worth knowing before anything goes wrong, because the answers are not uniform. All of
+this was measured on a Guardian 6000 V2 (`WP`) on 2026-11-29.
+
+| Situation | Survives? | What it takes |
+|---|---|---|
+| Home Assistant rebuilt, integration reinstalled, entry lost | **yes** | The five-digit user id alone: re-add, choose *Use my Cleanergy user ID*. No app, no account, no internet. |
+| The Cleanergy app stops working, or OUPES changes its login | **yes**, while the station keeps its pairing | Nothing to do. The integration is BLE-only and never calls the vendor. |
+| OUPES shuts its cloud down | **yes**, same as above | Nothing — until the station loses its pairing. |
+| The station is factory-reset, or removed from the app | **no**, not on its own | The station forgets the pair and accepts only a pair the vendor app writes. See below. |
+| Firmware update | **no** | Requires the vendor app and their OTA service. |
+
+Two consequences that surprise people:
+
+- **Removing the station in the app is destructive.** It makes the station forget the
+  `(user id, key)` pair; the integration then cannot reconnect and nothing local restores it.
+  Force-stop the app or turn the phone's Bluetooth off instead — the app only has to be
+  off the *radio*, not off the account.
+- **The cloud's `device_key` is the literal string `"WP"`.** The vendor does not store the
+  real key, which is exactly why it is `md5(user id)[:10]` and derived on your machine.
+  Accounts are regional, and the region changes the endpoints the app uses (a US account
+  gets `wp-us.doiting.com` and broker `…:9504`; the `wp-cn` values in the protocol notes
+  are the CN default).
+
+How a lost pairing was recovered here, for the record: the vendor app will only claim an
+unbound station, and it insists on a successful login first. Both were satisfied without
+the vendor's servers, by pointing `api.upspowerstation.top` at a local stand-in over plain
+HTTP (the API has no TLS), logging in with the real account, and letting the app do its
+normal BLE claim. The station came out holding the same derived key. That is a recovery
+lever for an emergency, not a supported configuration — it depends on the app's current
+behaviour and it disables firmware updates while it is in place.
+
+---
+
 ## Tuning (Settings → Devices & Services → your OUPES entry → **Configure**, the cog)
 
 Every field below lives in that one dialog; saving reloads the entry and applies
