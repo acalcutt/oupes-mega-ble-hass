@@ -14,7 +14,13 @@ import hashlib
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+_HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE.parent))
+# `diagnostics` imports the package, which imports homeassistant. Under pytest the conftest
+# fixtures install lightweight stubs; standalone (CI runs every test file as a script) they
+# are not loaded, so import conftest first. Both paths end up with the same stubs.
+sys.path.insert(0, str(_HERE))
+import conftest  # noqa: E402,F401  (installs the Home Assistant stubs)
 
 from custom_components.oupes_mega_ble import diagnostics  # noqa: E402
 
@@ -100,3 +106,17 @@ def test_user_id_hint_shows_presence_without_the_value():
 
     empty = _export({"user_id": 0, "device_key": ""})
     assert empty["pairing"]["user_id_hint"] == ""
+
+
+if __name__ == "__main__":
+    failed = 0
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print(f"  PASS  {name}")
+            except AssertionError as exc:
+                failed += 1
+                print("  FAIL  " + name + chr(10) + "        " + str(exc))
+    print("some tests failed" if failed else "all tests passed")
+    sys.exit(1 if failed else 0)
