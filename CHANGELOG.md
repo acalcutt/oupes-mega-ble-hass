@@ -1,3 +1,10 @@
+## 1.4.33 - 2026-11-29
+
+* **The Repairs error string is where hassfest wants it.** `code_mismatch` lived under
+  `issues.save_pairing_code.fix_flow.step.init.error`, which hassfest rejects ("not a valid
+  option"); it now sits on `fix_flow.error`, which is also where Home Assistant looks it up. No
+  behaviour change: the wrong-digits message renders as before.
+
 ## 1.4.32 - 2026-11-29
 
 * **The diagnostics test now runs standalone, which is how CI runs every test file.** Without pytest

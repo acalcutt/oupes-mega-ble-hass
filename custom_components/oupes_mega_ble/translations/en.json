@@ -243,11 +243,11 @@
             "description": "Type the five-digit number you wrote down. If it does not match, you will be asked again - this form never shows the stored value.",
             "data": {
               "code": "Pairing code"
-            },
-            "error": {
-              "code_mismatch": "That does not match the stored code. It is the five-digit number from the Cleanergy app's Settings page, not an email address."
             }
           }
+        },
+        "error": {
+          "code_mismatch": "That does not match the stored code. It is the five-digit number from the Cleanergy app's Settings page, not an email address."
         }
       }
     }
