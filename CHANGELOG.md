@@ -1,33 +1,26 @@
-## 1.4.33 - 2026-11-29
+## 1.4.34 - 2026-11-29
 
-* **The Repairs error string is where hassfest wants it.** `code_mismatch` lived under
-  `issues.save_pairing_code.fix_flow.step.init.error`, which hassfest rejects ("not a valid
-  option"); it now sits on `fix_flow.error`, which is also where Home Assistant looks it up. No
-  behaviour change: the wrong-digits message renders as before.
-
-## 1.4.32 - 2026-11-29
-
-* **The diagnostics test now runs standalone, which is how CI runs every test file.** Without pytest
-  the conftest stubs are not loaded, so importing the integration (which imports homeassistant) failed
-  with `ModuleNotFoundError` and both pytest jobs went red on the v1.4.30 and v1.4.31 pushes. Nothing
-  in the integration changed: 1.4.30 and 1.4.31 are fine to install, this only fixes the suite.
-
-## 1.4.31 - 2026-11-29
-
-* **Setup now asks you to save the five-digit pairing code, and Repairs checks that you did.** On a
-  `WP` station the device key is `md5(user ID)[:10]` and the station accepts no pair it did not get
-  from the vendor app, so that number is the entire recovery credential - it re-adds Home Assistant
-  after a rebuild or an integration reinstall with no app, account or internet. Setup shows it once
-  and will not finish until the box is ticked; entries installed before this release get a fixable
-  repair that asks for the digits you saved and clears itself only when they match. Neither text
-  claims it can undo a factory reset or a removal from the Cleanergy app, because it cannot.
+* **Setup asks you to save the five-digit pairing code, and Repairs checks that you did.** On a `WP`
+  station the device key is `md5(user ID)[:10]` and the station accepts no pair it did not get from
+  the vendor app, so that number is the entire recovery credential - it re-adds Home Assistant after a
+  rebuild or an integration reinstall with no app, account or internet. Setup shows it once and will
+  not finish until the box is ticked; entries installed before this release get a fixable repair that
+  asks for the digits you saved and clears itself only when they match. Neither text claims it can
+  undo a factory reset or a removal from the Cleanergy app, because it cannot.
 * **The code is also an entity, disabled by default.** `Pairing Code`, diagnostic, off unless you
-  enable it - the same treatment as per-pack voltage, so it does not sit in everybody's recorder
-  database and turn up in dashboard screenshots. It reads a stored value, so it stays available when
-  the Bluetooth link does not.
+  enable it - so it does not sit in everybody's recorder database or turn up in dashboard screenshots.
+  It reads a stored value, so it stays available when the Bluetooth link does not.
 * **Diagnostics no longer hand out the pairing pair.** New `diagnostics.py`: user ID, device key and
-  openId are redacted, while `identity_source` and a `key_derives_from_user_id` boolean stay, which is
-  what a bug report actually needs.
+  openId are redacted, while `identity_source`, a `key_derives_from_user_id` boolean and a one-digit
+  `user_id_hint` stay - which is what a bug report needs and a public issue should not get.
+* **The Configure field says where the number lives.** *Cloud userId* now explains that it is the
+  five-digit account number from the app's Profile -> Settings cog, not the email.
+* **Grid input power can read negative.** A Mega 2 Pro reported 4,294,967,196 W while exporting in EPS
+  mode: `2^32 - 100`, i.e. the decoder reading -100 W as unsigned. Attr 22 is sign-extended now;
+  total input (21) and solar (23) stay unsigned on purpose, so an impossible value there stays visible.
+* Housekeeping: the Repairs error string sits on `fix_flow.error` where hassfest expects it, the issue
+  card's text lives on the fix-flow step (an issue cannot carry both `description` and `fix_flow`),
+  and the diagnostics test runs standalone the way CI runs every test file.
 
 ## 1.4.30 - 2026-11-29
 

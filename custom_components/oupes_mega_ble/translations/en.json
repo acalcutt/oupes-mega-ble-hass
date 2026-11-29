@@ -235,12 +235,11 @@
   "issues": {
     "save_pairing_code": {
       "title": "Save the OUPES pairing code",
-      "description": "**{name}** can be added again from its five-digit pairing code alone, without the Cleanergy app - but only if you have it. Home Assistant cannot show it to you later if the config entry is lost.\n\nOpen the integration's **Configure** screen, write the number down, then verify it here.\n\nDo not factory-reset the station or remove it from the Cleanergy app. Both make the station forget the pairing it was given, and after that only the app can bind it again - the code re-adds Home Assistant, it cannot re-pair a station that has lost its pairing.",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Verify the pairing code you saved",
-            "description": "Type the five-digit number you wrote down. If it does not match, you will be asked again - this form never shows the stored value.",
+            "description": "**{name}** can be added again from its five-digit pairing code alone, without the Cleanergy app - but only if you have it. Home Assistant cannot show it to you later if the config entry is lost.\n\nOpen the integration's **Configure** screen, write the number down, then verify it here.\n\nDo not factory-reset the station or remove it from the Cleanergy app. Both make the station forget the pairing it was given, and after that only the app can bind it again - the code re-adds Home Assistant, it cannot re-pair a station that has lost its pairing.\n\nType the five-digit number you wrote down. If it does not match, you will be asked again - this form never shows the stored value.",
             "data": {
               "code": "Pairing code"
             }
