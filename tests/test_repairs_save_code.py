@@ -31,7 +31,7 @@ def test_issue_is_raised_from_setup_and_cleared_when_saved():
 
 def test_issue_text_does_not_carry_the_number():
     """Issue data is stored in .storage/repairs and can surface in diagnostics."""
-    desc = _STRINGS["issues"]["save_pairing_code"]["description"]
+    desc = _STRINGS["issues"]["save_pairing_code"]["fix_flow"]["step"]["init"]["description"]
     assert "{code}" not in desc
     assert "{user_id}" not in desc
     assert "Configure" in desc

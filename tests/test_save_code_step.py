@@ -79,6 +79,8 @@ def test_the_dialog_says_what_the_code_cannot_do():
 
 
 def test_the_repair_repeats_the_warning():
-    desc = _STRINGS["issues"]["save_pairing_code"]["description"]
+    # hassfest: the text lives on the fix_flow step (an issue cannot carry both
+    # `description` and `fix_flow`)
+    desc = _STRINGS["issues"]["save_pairing_code"]["fix_flow"]["step"]["init"]["description"]
     assert "factory-reset" in desc
     assert "cannot re-pair" in desc
