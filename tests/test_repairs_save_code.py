@@ -65,4 +65,6 @@ def test_translations_cover_the_fix_flow():
     assert "fix_flow" in issue
     step = issue["fix_flow"]["step"]["init"]
     assert "code" in step["data"]
-    assert "code_mismatch" in step["error"]
+    # hassfest: repair-flow error strings belong on fix_flow, not on the step
+    assert "error" not in step
+    assert "code_mismatch" in issue["fix_flow"]["error"]
