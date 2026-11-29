@@ -1,3 +1,19 @@
+## 1.4.27 - 2026-11-28
+
+* **The three battery limits now sit next to each other in Home Assistant.** The device page sorts
+  entities alphabetically by name, so `Lower Discharge Limit` (L) and `Upper Charge Limit` (U) were
+  separated by everything in between. Renamed, display names only:
+
+  | was | now |
+  |---|---|
+  | `Energy Backup Reserve` | `Battery Limit - Backup Reserve` |
+  | `Lower Discharge Limit` | `Battery Limit - Discharge (Lower)` |
+  | `Upper Charge Limit` | `Battery Limit - Charge (Upper)` |
+
+  No register, key, `unique_id` or behaviour changed, and existing installs keep their entity ids -
+  a rename only affects the generated id for a **new** install. Installations that renamed these
+  entities by hand keep their own names and will not see this until the override is cleared.
+
 ## 1.4.26 - 2026-11-28
 
 * **Per-pack voltage now says something when it has nothing to say.** The firmware only reports a pack
