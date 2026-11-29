@@ -63,3 +63,22 @@ def test_flag_is_a_real_const():
     const = (_ROOT / "const.py").read_text(encoding="utf-8")
     assert 'CONF_CODE_SAVED = "code_saved"' in const
     assert "CONF_CODE_SAVED" in _FLOW
+
+
+def test_the_dialog_says_what_the_code_cannot_do():
+    """The fatal case: a reset or an app removal wipes the pairing the code restores.
+
+    Without this line the dialog reads like a backup that always works, and the one
+    action that destroys it - resetting the station - is exactly what people do when
+    pairing misbehaves.
+    """
+    desc = _STRINGS["config"]["step"]["save_code"]["description"]
+    assert "factory-reset" in desc
+    assert "remove it from the Cleanergy app" in desc
+    assert "cannot re-pair" in desc
+
+
+def test_the_repair_repeats_the_warning():
+    desc = _STRINGS["issues"]["save_pairing_code"]["description"]
+    assert "factory-reset" in desc
+    assert "cannot re-pair" in desc
