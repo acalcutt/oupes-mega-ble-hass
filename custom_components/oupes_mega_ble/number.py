@@ -143,7 +143,7 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
     OUPESNumberDescription(
         key="energy_backup_reserve",
         dpid=60,
-        name="Energy Backup Reserve",
+        name="Battery Limit - Backup Reserve",
         icon="mdi:battery-lock-open",
         native_unit_of_measurement="%",
         mode=NumberMode.BOX,
@@ -155,7 +155,7 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
     OUPESNumberDescription(
         key="lower_discharge_limit",
         dpid=66,
-        name="Lower Discharge Limit",
+        name="Battery Limit - Discharge (Lower)",
         icon="mdi:battery-arrow-down-outline",
         native_unit_of_measurement="%",
         mode=NumberMode.BOX,
@@ -166,7 +166,7 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
     OUPESNumberDescription(
         key="upper_charge_limit",
         dpid=67,
-        name="Upper Charge Limit",
+        name="Battery Limit - Charge (Upper)",
         icon="mdi:battery-arrow-up-outline",
         native_unit_of_measurement="%",
         mode=NumberMode.BOX,
