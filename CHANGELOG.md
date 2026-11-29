@@ -1,3 +1,18 @@
+## 1.4.30 - 2026-11-29
+
+* **Grid input power can now read negative.** A Mega 2 Pro reported **4,294,967,196 W** while
+  exporting in EPS mode (issue #2). That is `2^32 - 100`: the station sent -100 W and the TLV decoder
+  read the little-endian value as unsigned. Attr 22 is sign-extended now. Total input (21) and solar
+  (23) stay unsigned deliberately - they are sums of sources and have only been seen at or above zero,
+  so a value near 4.29e9 there means a different bug worth seeing rather than one to mask.
+* **A diagnostics download.** Settings → Devices & Services → OUPES → ⋮ → *Download diagnostics* now
+  returns the entry's shape with the pairing pair removed: user id, device key and openId are
+  redacted, `identity_source` and a "key derives from the user id" boolean stay, and a one-digit
+  `user_id_hint` distinguishes "no user id on this station" from "the owner cannot find it".
+* **The Configure field says where the number lives.** *Cloud userId* now explains that it is the
+  five-digit account number from the app's Profile → Settings cog, not the email, and that TT (Mega)
+  stations do not use one.
+
 ## 1.4.29 - 2026-11-28
 
 * **The Adjust-mode interlock is now visible on the entity itself.** Home Assistant has no per-entity

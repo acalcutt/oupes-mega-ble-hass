@@ -1,0 +1,102 @@
+"""Diagnostics must not hand out the pairing pair.
+
+A diagnostics download is what people attach to a GitHub issue, and the pairing
+pair is the station's credential: the numeric user id (the key is md5 of it) and
+the key itself, plus the openId that rides in the same AUTH frame. Anyone holding
+the id and key can claim an unbound station in BLE range.
+
+This runs the real function against a stand-in entry - it imports homeassistant,
+which tests/conftest.py stubs - so it fails if a later edit leaks a value back in.
+"""
+
+import asyncio
+import hashlib
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from custom_components.oupes_mega_ble import diagnostics  # noqa: E402
+
+UID = "24680"
+KEY = hashlib.md5(UID.encode()).hexdigest()[:10]
+OPEN_ID = "oZx8Yk3pQr7sT1uV5wX9yA2b"
+ADDRESS = "C0:5D:89:3E:B3:72"
+
+
+class Entry:
+    """The slice of ConfigEntry that diagnostics touches."""
+
+    def __init__(self, options, data=None):
+        self.title = "OUPES Guardian"
+        self.domain = "oupes_mega_ble"
+        self.version = 1
+        self.state = "loaded"
+        self.entry_id = "abc123"
+        self.options = options
+        self.data = data or {
+            "address": ADDRESS,
+            "name": "OUPES Guardian",
+            "device_key": KEY,
+            "device_id": "",
+            "product_id": "95haDY",
+        }
+
+
+def _export(options, data=None):
+    entry = Entry(options, data)
+    return asyncio.run(diagnostics.async_get_config_entry_diagnostics(None, entry))
+
+
+def test_no_secret_value_survives():
+    payload = _export({
+        "user_id": 24680,
+        "open_id": OPEN_ID,
+        "device_key": KEY,
+        "identity_source": "derived",
+    })
+    text = repr(payload)
+    assert UID not in text
+    assert KEY not in text
+    assert OPEN_ID not in text
+    assert diagnostics.REDACTED in text
+
+
+def test_the_useful_clues_stay():
+    payload = _export({
+        "user_id": 24680,
+        "device_key": KEY,
+        "identity_source": "derived",
+    })
+    assert payload["pairing"]["identity_source"] == "derived"
+    assert payload["pairing"]["user_id"] == diagnostics.REDACTED
+    assert payload["pairing"]["device_key"] == diagnostics.REDACTED
+    assert payload["entry"]["data"]["product_id"] == "95haDY"
+
+
+def test_derivation_is_reported_without_the_values():
+    payload = _export({"user_id": 24680, "device_key": KEY})
+    assert payload["pairing"]["key_derives_from_user_id"] is True
+
+    payload = _export({"user_id": 24680, "device_key": "ffffffffff"})
+    assert payload["pairing"]["key_derives_from_user_id"] is False
+
+
+def test_empty_values_stay_empty_rather_than_redacted():
+    payload = _export({"user_id": 0, "open_id": "", "device_key": ""}, data={
+        "address": ADDRESS, "name": "OUPES Mega", "device_key": "", "product_id": "TT",
+    })
+    assert payload["pairing"]["user_id"] == ""
+    assert payload["pairing"]["device_key"] == ""
+    assert payload["pairing"]["open_id"] == ""
+
+
+def test_user_id_hint_shows_presence_without_the_value():
+    """Support can tell "no user id" from "cannot find it"; only the last digit leaks."""
+    payload = _export({"user_id": 24680, "device_key": KEY})
+    assert payload["pairing"]["user_id"] == diagnostics.REDACTED
+    assert payload["pairing"]["user_id_hint"] == "...0"
+    assert UID not in repr(payload)
+
+    empty = _export({"user_id": 0, "device_key": ""})
+    assert empty["pairing"]["user_id_hint"] == ""
