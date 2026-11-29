@@ -29,9 +29,16 @@ from .sensor import _device_info
 
 @dataclass(frozen=True, kw_only=True)
 class OUPESNumberDescription(NumberEntityDescription):
-    """Extends NumberEntityDescription with the BLE DPID to write."""
+    """Extends NumberEntityDescription with the BLE DPID to write.
+
+    ``note`` is surfaced as an entity attribute, because Home Assistant has no
+    per-entity help field and some settings have a hardware precondition the UI
+    would otherwise never mention (e.g. AC Charging Power needs the unit's rear
+    switch in Adjust).
+    """
 
     dpid: int = 0
+    note: str | None = None
 
 
 # -- Setting entity descriptions ----------------------------------------------
@@ -194,6 +201,12 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
         native_min_value=200,
         native_max_value=3600,
         native_step=100,
+        note=(
+            "Writable only with the unit's rear physical switch in the Adjust position. On "
+            "Maximum / Fast the station ignores the write and the value reverts on the next "
+            "telemetry frame. The app's own slider is 200-1800 W on a 120 V feed and up to "
+            "3600 W on 240 V."
+        ),
     ),
     # -- ECO auto-off delays (seconds) --------------------------------------
     OUPESNumberDescription(
@@ -242,6 +255,8 @@ class OUPESMegaNumber(CoordinatorEntity[OUPESMegaCoordinator], NumberEntity):
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_device_info = _device_info(coordinator)
         self._optimistic_value: float | None = None
+        if description.note:
+            self._attr_extra_state_attributes = {"note": description.note}
 
     @property
     def available(self) -> bool:

@@ -496,9 +496,13 @@ reflected on the next telemetry cycle.
   app silently reverts, or its toggle will not move, disable this integration in HA,
   change the setting in the app, then re-enable. Values persist on the station, so reading
   afterwards is enough.
-- **The unit's physical charge-mode switch matters.** With it on *Fast*, the app's
-  AC Charging Power and Energy Backup controls will not move; set the unit to *Adjust*
-  first. This does not affect anything this integration exposes.
+- **The unit's physical charge-mode switch matters.** With it on *Maximum* (the app calls
+  this the maximum-input terminal, elsewhere "*Fast*"), the station ignores writes to both
+  **AC Charging Power (106)** and **Energy Backup Reserve (60)**; set the switch to *Adjust*
+  first. This used to be app-only behaviour - since 1.4.28 the AC Charging Power entity is
+  exposed, so it now applies here too: the write appears to succeed (the UI is optimistic)
+  and the next telemetry frame puts the old value back. Nothing else this integration exposes
+  is affected.
 
 ---
 
