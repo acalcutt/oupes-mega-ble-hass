@@ -89,3 +89,14 @@ def test_empty_values_stay_empty_rather_than_redacted():
     assert payload["pairing"]["user_id"] == ""
     assert payload["pairing"]["device_key"] == ""
     assert payload["pairing"]["open_id"] == ""
+
+
+def test_user_id_hint_shows_presence_without_the_value():
+    """Support can tell "no user id" from "cannot find it"; only the last digit leaks."""
+    payload = _export({"user_id": 24680, "device_key": KEY})
+    assert payload["pairing"]["user_id"] == diagnostics.REDACTED
+    assert payload["pairing"]["user_id_hint"] == "...0"
+    assert UID not in repr(payload)
+
+    empty = _export({"user_id": 0, "device_key": ""})
+    assert empty["pairing"]["user_id_hint"] == ""
