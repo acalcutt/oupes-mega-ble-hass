@@ -371,6 +371,17 @@ permanent. **Cog on the OUPES card → Configure** shows it in the **Cloud userI
 field - the five-digit code step 6 fetched for you - and the Cleanergy app's
 **Settings** (cog) screen always shows it too.
 
+> **Since 1.4.30 the setup flow asks for this once and will not finish until you confirm you have
+> it**, and Settings → Repairs carries a card that verifies the digits you saved. It is not
+> ceremony: on a `WP` station the device key is `md5(user ID)[:10]` and the station accepts no pair
+> it did not get from the vendor app, so that number is the whole recovery credential. It re-adds
+> Home Assistant after a rebuild, an integration reinstall, or if the app stops working.
+>
+> **It cannot undo two things.** Factory-resetting the station, or removing it from the Cleanergy
+> app, makes the station forget the `(user ID, key)` pair it was given, and after that only the app
+> can bind it again. Force-stopping the app or turning the phone's Bluetooth off is safe - the app
+> only has to be off the radio, not off the account.
+
 Re-adding a powered station later is then five digits, no email, no password, no
 internet: power and wake the station, make sure it is still in the Cleanergy app
 on your account with the phone's Bluetooth **off**, open the setup form, and when
@@ -442,6 +453,41 @@ If the station is out of Bluetooth range, the fix is a second
 it - an ESP32 on the desk next to the station costs less than the cable you would
 need for any wired alternative, and this integration uses whichever proxy can hear
 the station. **BLE is the only path**, so that is the one to make reliable.
+
+---
+
+### What survives what (measured, 2026-11-29)
+
+Worth knowing before anything goes wrong, because the answers are not uniform. All of
+this was measured on a Guardian 6000 V2 (`WP`) on 2026-11-29.
+
+| Situation | Survives? | What it takes |
+|---|---|---|
+| Home Assistant rebuilt, integration reinstalled, entry lost | **yes** | The five-digit user id alone: re-add, choose *Use my Cleanergy user ID*. No app, no account, no internet. |
+| The Cleanergy app stops working, or OUPES changes its login | **yes**, while the station keeps its pairing | Nothing to do. The integration is BLE-only and never calls the vendor. |
+| OUPES shuts its cloud down | **yes**, same as above | Nothing — until the station loses its pairing. |
+| The station is factory-reset, or removed from the app | **no**, not on its own | The station forgets the pair and accepts only a pair the vendor app writes. See below. |
+| Firmware update | **no** | Requires the vendor app and their OTA service. |
+
+Two consequences that surprise people:
+
+- **Removing the station in the app is destructive.** It makes the station forget the
+  `(user id, key)` pair; the integration then cannot reconnect and nothing local restores it.
+  Force-stop the app or turn the phone's Bluetooth off instead — the app only has to be
+  off the *radio*, not off the account.
+- **The cloud's `device_key` is the literal string `"WP"`.** The vendor does not store the
+  real key, which is exactly why it is `md5(user id)[:10]` and derived on your machine.
+  Accounts are regional, and the region changes the endpoints the app uses (a US account
+  gets `wp-us.doiting.com` and broker `…:9504`; the `wp-cn` values in the protocol notes
+  are the CN default).
+
+How a lost pairing was recovered here, for the record: the vendor app will only claim an
+unbound station, and it insists on a successful login first. Both were satisfied without
+the vendor's servers, by pointing `api.upspowerstation.top` at a local stand-in over plain
+HTTP (the API has no TLS), logging in with the real account, and letting the app do its
+normal BLE claim. The station came out holding the same derived key. That is a recovery
+lever for an emergency, not a supported configuration — it depends on the app's current
+behaviour and it disables firmware updates while it is in place.
 
 ---
 

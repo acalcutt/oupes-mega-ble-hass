@@ -85,6 +85,17 @@ def _install_ha_stubs() -> None:
         UpdateFailed=Exception,
     )
     _stub("homeassistant.helpers.event", async_call_later=lambda *a, **k: None)
+    # Repairs plumbing (added with the save-pairing-code work, 2026-11-29):
+    # __init__.py imports issue_registry at module level, so without these stubs
+    # every test that touches the package fails at import.
+    _stub(
+        "homeassistant.helpers.issue_registry",
+        async_create_issue=lambda *a, **k: None,
+        async_delete_issue=lambda *a, **k: None,
+        IssueSeverity=types.SimpleNamespace(WARNING="warning", ERROR="error"),
+    )
+    _stub("homeassistant.components.repairs", RepairsFlow=_anything_cls("RepairsFlow"))
+    _stub("homeassistant.data_entry_flow", FlowResult=dict, UnknownFlow=Exception)
     _stub("homeassistant.helpers.device_registry", DeviceInfo=dict)
     _stub(
         "homeassistant.helpers.entity_platform",

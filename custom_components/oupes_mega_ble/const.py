@@ -54,6 +54,13 @@ CONF_USER_ID = "user_id"
 # openId is indistinguishable from a vendor-assigned one by inspection - same
 # length, same alphabet - so provenance has to be recorded rather than inferred.
 # It is what lets the UI explain why a station is missing from a cloud account.
+# The person has been shown the five-digit pairing code and confirmed they saved
+# it. The code alone is enough to re-add a WP station (the key is md5(code)[:10]),
+# so losing it means going back to the vendor app - and a factory-reset station
+# accepts nothing the app did not write. Shown once during setup; a repair covers
+# entries that predate this flag.
+CONF_CODE_SAVED = "code_saved"
+
 CONF_IDENTITY_SOURCE = "identity_source"
 IDENTITY_SOURCE_LOCAL = "local"
 IDENTITY_SOURCE_CLOUD = "cloud"
