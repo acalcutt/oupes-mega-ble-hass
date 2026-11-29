@@ -125,6 +125,13 @@
         "title": "Pairing in progress…",
         "description": "Pairing with **{name}** ({address}). This takes about 20 seconds.\n\nPlease wait…"
       },
+      "save_code": {
+        "title": "Save your pairing code",
+        "description": "**{code}**\n\nThis five-digit number is the only thing needed to add **{name}** again later - after a Home Assistant rebuild, an integration reinstall, or if the Cleanergy app stops working. It is not your email address, and it is not stored anywhere you can recover it from except your own notes.\n\nWrite it down somewhere you keep credentials. Setup can't finish until you confirm you have it.",
+        "data": {
+          "code_saved": "I have saved this number"
+        }
+      },
       "pairing_complete": {
         "title": "Pairing successful!",
         "description": "Successfully paired with **{name}** ({address})."
@@ -207,6 +214,7 @@
       "reconfigure_successful": "Device updated successfully."
     },
     "error": {
+      "must_confirm": "Tick the box to confirm you have saved the pairing code.",
       "already_configured_address": "Another OUPES Mega entry already uses that Bluetooth address.",
       "cloud_identity_login_failed": "Sign-in to the Cleanergy cloud failed. Check the email and password, or go back and choose a different method. Credentials are used once and never stored.",
       "cloud_identity_no_open_id": "Signed in and found the station, but the vendor's records for it did not include the numeric user ID that the Bluetooth key is derived from. The Home Assistant log names the fields that were present, so you can tell an account without one from a vendor that renamed the field. If you know the number, type it in above; if not, switch back and enter a device key you already have.",
@@ -222,6 +230,26 @@
       "pairing_device_not_found": "Device not found via Bluetooth. Make sure the device is powered on, in range, and in pairing mode (hold IoT button 5 seconds until rapid flash).",
       "pairing_timeout": "Pairing did not complete. Try again — make sure the device is in pairing mode (hold IoT button 5 seconds until rapid flash). The device may need a moment after the reset before it accepts pairing.",
       "wifi_unsupported_guardian": "Guardian / D5 V2 stations cannot be handed WiFi credentials over Bluetooth. The frame that carries your account identity and the frame that carries a network name are two different packets, and the station only accepts the identity one - so filling this in is what breaks the pairing. Leave it blank: Home Assistant talks Bluetooth, and the station does not need WiFi to work. If this appeared while reconfiguring, clear the network fields or tick *Re-run BLE pairing*."
+    }
+  },
+  "issues": {
+    "save_pairing_code": {
+      "title": "Save the OUPES pairing code",
+      "description": "**{name}** can be added again from its five-digit pairing code alone, without the Cleanergy app - but only if you have it. Home Assistant cannot show it to you later if the config entry is lost.\n\nOpen the integration's **Configure** screen, write the number down, then verify it here.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Verify the pairing code you saved",
+            "description": "Type the five-digit number you wrote down. If it does not match, you will be asked again - this form never shows the stored value.",
+            "data": {
+              "code": "Pairing code"
+            },
+            "error": {
+              "code_mismatch": "That does not match the stored code. It is the five-digit number from the Cleanergy app's Settings page, not an email address."
+            }
+          }
+        }
+      }
     }
   }
 }
