@@ -68,6 +68,9 @@ async def async_get_config_entry_diagnostics(
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),
             "user_id": REDACTED if raw_uid else "",
+            # A support thread needs to tell "he has no user id" from "he cannot find it";
+            # one trailing digit does that without putting the credential in a public issue.
+            "user_id_hint": ("..." + raw_uid[-1]) if raw_uid.isdigit() else "",
             "device_key": REDACTED if raw_key else "",
             "open_id": REDACTED if str(entry.options.get(CONF_OPEN_ID) or "").strip() else "",
             "code_saved": bool(entry.options.get("code_saved")),
