@@ -1,3 +1,20 @@
+## 1.4.31 - 2026-11-29
+
+* **Setup now asks you to save the five-digit pairing code, and Repairs checks that you did.** On a
+  `WP` station the device key is `md5(user ID)[:10]` and the station accepts no pair it did not get
+  from the vendor app, so that number is the entire recovery credential - it re-adds Home Assistant
+  after a rebuild or an integration reinstall with no app, account or internet. Setup shows it once
+  and will not finish until the box is ticked; entries installed before this release get a fixable
+  repair that asks for the digits you saved and clears itself only when they match. Neither text
+  claims it can undo a factory reset or a removal from the Cleanergy app, because it cannot.
+* **The code is also an entity, disabled by default.** `Pairing Code`, diagnostic, off unless you
+  enable it - the same treatment as per-pack voltage, so it does not sit in everybody's recorder
+  database and turn up in dashboard screenshots. It reads a stored value, so it stays available when
+  the Bluetooth link does not.
+* **Diagnostics no longer hand out the pairing pair.** New `diagnostics.py`: user ID, device key and
+  openId are redacted, while `identity_source` and a `key_derives_from_user_id` boolean stay, which is
+  what a bug report actually needs.
+
 ## 1.4.30 - 2026-11-29
 
 * **Grid input power can now read negative.** A Mega 2 Pro reported **4,294,967,196 W** while
@@ -5,12 +22,12 @@
   read the little-endian value as unsigned. Attr 22 is sign-extended now. Total input (21) and solar
   (23) stay unsigned deliberately - they are sums of sources and have only been seen at or above zero,
   so a value near 4.29e9 there means a different bug worth seeing rather than one to mask.
-* **A diagnostics download.** Settings → Devices & Services → OUPES → ⋮ → *Download diagnostics* now
+* **A diagnostics download.** Settings â†’ Devices & Services â†’ OUPES â†’ â‹® â†’ *Download diagnostics* now
   returns the entry's shape with the pairing pair removed: user id, device key and openId are
   redacted, `identity_source` and a "key derives from the user id" boolean stay, and a one-digit
   `user_id_hint` distinguishes "no user id on this station" from "the owner cannot find it".
 * **The Configure field says where the number lives.** *Cloud userId* now explains that it is the
-  five-digit account number from the app's Profile → Settings cog, not the email, and that TT (Mega)
+  five-digit account number from the app's Profile â†’ Settings cog, not the email, and that TT (Mega)
   stations do not use one.
 
 ## 1.4.29 - 2026-11-28
@@ -342,7 +359,7 @@ Two related time-to-full fixes, both born from owner field traces.
 
 ### Verified
 
-- Live soak 2026-10-21: grid→battery transition and the full 100→99→…→70
+- Live soak 2026-10-21: gridâ†’battery transition and the full 100â†’99â†’â€¦â†’70
   descent (8 h, ~13 min/%, monotonic, no adjacent-value jitter) on a
   Guardian v2 + 3-pack rack.
 
@@ -420,14 +437,14 @@ Two related time-to-full fixes, both born from owner field traces.
   Power 1/2** (was "DC XT60 Input 1/2") and **DC XT60 Voltage 1/2** (was
   "DC Input 1/2 Voltage", renamed when dpid 115 shipped in v1.4.9) - one
   consistent vocabulary per device page. Other models keep the generic
-  "DC Input …" names: no product ID gets a connector name unless someone
+  "DC Input â€¦" names: no product ID gets a connector name unless someone
   has looked at its case. Entity IDs and history are untouched (identity
   derives from the sensor key, not the name).
 
 ### Added
 
 - **Three honest battery-intelligence sensors (Guardian / D5 family).**
-  `Battery Energy Stored` (Wh) sums SoC × 4,608 Wh nameplate over the main
+  `Battery Energy Stored` (Wh) sums SoC Ã— 4,608 Wh nameplate over the main
   unit and every expansion pack reporting - the ceiling follows the
   hardware as packs are added or switched off. `Estimated Runtime Left`
   divides it by the **net battery drain** - all measured outputs (AC + 12 V + USB-C + USB-A; dpid 4
@@ -507,7 +524,7 @@ Two related time-to-full fixes, both born from owner field traces.
 
 - **DC input voltage sensors** (Guardian V2): the packed input-voltage field
   (dpid 115) is now split unconditionally into `dc_input_1_voltage` and
-  `dc_input_2_voltage` — two unpowered inputs are a meaningful 0.0 V + 0.0 V,
+  `dc_input_2_voltage` â€” two unpowered inputs are a meaningful 0.0 V + 0.0 V,
   so there is no absurd-value gate and no misleading sum. Which half is which
   physical XT60 was established by the owner's unplug test on one unit; the
   wire itself never names a connector, and the docs say so.
@@ -525,11 +542,11 @@ Two related time-to-full fixes, both born from owner field traces.
   teaches users the integration lies. The 12 V/car switch is labeled
   **DC Output** to match the single physical DC button on the front panel.
   Orphaned entities are filtered from setup; remove stale registry entries via
-  Settings → Devices → remove service entries if present.
+  Settings â†’ Devices â†’ remove service entries if present.
 
 ### Documentation
 
-- README: app/cloud + HA/BLE coexistence — the one-client rule is Bluetooth
+- README: app/cloud + HA/BLE coexistence â€” the one-client rule is Bluetooth
   only; the app over Wi-Fi and HA over BLE run side by side indefinitely.
 
 ## 1.4.8 - 2026-10-15
@@ -568,8 +585,8 @@ install on the same box before a single tag moved.
   every ~8-10 s now land every ~2-3 s - the station's own telemetry cadence,
   which is the floor no software can beat. Polled (non-continuous) mode is
   unchanged.
-- **New user option: Live update throttle.** *Settings → Devices & Services →
-  your OUPES entry → Configure (the cog)*, right under Poll interval. Range
+- **New user option: Live update throttle.** *Settings â†’ Devices & Services â†’
+  your OUPES entry â†’ Configure (the cog)*, right under Poll interval. Range
   1-30 s, default 1, per entry. Field measurement: 1 s and 2 s cost the same
   HA-core CPU to two decimals (~0.25 %), so pick by feel.
 - **Fixed: live pushes could run off the event loop.** The field test caught
@@ -834,7 +851,7 @@ station actually accepted and refused, so a refactor cannot quietly change the h
 
 ### Added
 
-- **`docs/GUARDIAN-WP-BLE.md`** — a complete pairing guide for `WP` stations, written
+- **`docs/GUARDIAN-WP-BLE.md`** â€” a complete pairing guide for `WP` stations, written
   from measurement rather than guesswork: where `openId` and `userId` come from and
   which of them the vendor API will not give you, how the device key is derived, what
   each of the station's refusal frames actually means, the app-versus-Home-Assistant
@@ -856,11 +873,11 @@ station actually accepted and refused, so a refactor cannot quietly change the h
   the list entry exposes `addtime, device_id, device_key, device_product_id,
   firmware_version, home, id, mac_address, name, online, pic, sku, sn, system,
   title` and the login response exposes `api_host, avatar, email, is_update,
-  mark, nickname, tcp_host*, token, udp_*, uid` — no openId at the top level of
+  mark, nickname, tcp_host*, token, udp_*, uid` â€” no openId at the top level of
   either. Matching is therefore by key shape rather than a copied spelling list,
   the search walks nested values (the unexamined `home` object being the one
-  plausible owner container), and the per-station `/device/info` payload — which
-  was being discarded after one field was read from it — is searched too. The
+  plausible owner container), and the per-station `/device/info` payload â€” which
+  was being discarded after one field was read from it â€” is searched too. The
   failure warning now lists dotted field *paths* instead of flat key lists, for
   every endpoint searched.
 
@@ -869,7 +886,7 @@ station actually accepted and refused, so a refactor cannot quietly change the h
   treats every string as a leaf cannot see an identity filed inside such a blob,
   and stringified JSON is how vendor config fields usually arrive. Separately,
   `extract_open_id` returned `None` for any response that was not an object while
-  the key extractor beside it has always accepted a list — so the same payload
+  the key extractor beside it has always accepted a list â€” so the same payload
   was readable for a device key and invisible for an account identity. The field
   report marks opened blobs (`detail.config~json`) so "was empty" and "was never
   examined" are no longer the same line.
@@ -940,8 +957,8 @@ station actually accepted and refused, so a refactor cannot quietly change the h
 - `strings.json` had fallen behind `translations/en.json`: the `go_back` and
   `runtime_max_minutes` labels were missing from it entirely, and the pairing
   instructions were an older revision (missing the "the IoT module turns off,
-  press it back on" step). Anything generated from `strings.json` — including
-  future translations — could not have had those strings.
+  press it back on" step). Anything generated from `strings.json` â€” including
+  future translations â€” could not have had those strings.
 
 ### Added
 
@@ -965,7 +982,7 @@ station actually accepted and refused, so a refactor cannot quietly change the h
   The options dialog gained two optional cloud-account fields: supply them and
   the integration logs in, reads `uid` and your station's `openId`, and fills the
   two identity fields. The password is used for that one request and is not part
-  of the options that get written — the options dict is assembled field by field
+  of the options that get written â€” the options dict is assembled field by field
   and the credential fields are deliberately excluded. If you pair using the
   existing **cloud login** method, the same lookup runs automatically during
   setup, so a Guardian bound to your account needs no typing at all.
@@ -987,7 +1004,7 @@ station actually accepted and refused, so a refactor cannot quietly change the h
 
 ## 1.3.0 - 2026-10-13
 
-Guardian / D5 V2 stations (BLE name `WP`) — the reason this fork exists.
+Guardian / D5 V2 stations (BLE name `WP`) â€” the reason this fork exists.
 Verified end-to-end on a Guardian 6000 V2 (`product_id` `95haDY`) running
 Home Assistant OS 2026.10.1 with HACS 2.0.5: 39 entities, all reporting live data.
 
@@ -1005,8 +1022,8 @@ Home Assistant OS 2026.10.1 with HACS 2.0.5: 39 entities, all reporting live dat
 - Expansion battery count derived from populated telemetry slots, for units that do
   not answer `dpid` 51 unless polled.
 - `openId` / `userId` as integration options (not code), read from
-  *Integrations → OUPES → Configure*.
-- `tests/test_protocol_wp.py` — 13 tests over synthetic packets, including one that
+  *Integrations â†’ OUPES â†’ Configure*.
+- `tests/test_protocol_wp.py` â€” 13 tests over synthetic packets, including one that
   pins a Mega/TT initialisation sequence to byte-identical.
 
 ### Fixed

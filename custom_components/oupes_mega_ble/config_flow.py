@@ -53,6 +53,7 @@ from .cloud_api import async_cloud_login, async_fetch_device_key
 from .const import (
     ATTR78_RUNTIME_MAX,
     CONF_ADDRESS,
+    CONF_CODE_SAVED,
     CONF_CONTINUOUS,
     CONF_DEBUG_ATTRS,
     CONF_DEBUG_RAW,
@@ -973,17 +974,22 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 # vendor-assigned one, and "local" is the only clue that the
                 # station will never show up in a cloud device list.
                 options[CONF_IDENTITY_SOURCE] = self._identity_source
-            return self.async_create_entry(
-                title=self._name,
-                data={
-                    CONF_ADDRESS: self._address,
-                    CONF_NAME: self._name,
-                    CONF_DEVICE_KEY: self._pairing_key,
-                    CONF_DEVICE_ID: self._device_id or "",
-                    CONF_PRODUCT_ID: self._product_id or "",
-                },
-                options=options,
-            )
+
+            # Stashed rather than created: a WP station may get one more step
+            # (the pairing code) before the entry exists. Everything that reads
+            # these three values is named for that, nothing else changes.
+            self._pending_title = self._name
+            self._pending_data = {
+                CONF_ADDRESS: self._address,
+                CONF_NAME: self._name,
+                CONF_DEVICE_KEY: self._pairing_key,
+                CONF_DEVICE_ID: self._device_id or "",
+                CONF_PRODUCT_ID: self._product_id or "",
+            }
+            self._pending_options = options
+            if self._identity_user_id:
+                return await self.async_step_save_code()
+            return self._create_entry()
 
         default_poll = int(UPDATE_INTERVAL.total_seconds())
         default_stale = int(STALE_TIMEOUT.total_seconds() // 60)
@@ -1027,6 +1033,43 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "name": self._name,
                 "address": self._address,
             },
+        )
+
+    def _create_entry(self) -> FlowResult:
+        """Create the config entry from what async_step_connection_settings stashed."""
+        return self.async_create_entry(
+            title=self._pending_title,
+            data=self._pending_data,
+            options=self._pending_options,
+        )
+
+    async def async_step_save_code(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Show the five-digit pairing code once and require it to be written down.
+
+        The code is the whole credential for re-adding a WP station later: the
+        device key is md5(code)[:10], and the station refuses any pair it did not
+        get from the vendor app, so a factory-reset station is only recoverable
+        with the app unless the person still has this number. The key is shown,
+        not asked for - retyping it proves nothing, acknowledging does.
+        """
+        code = str(self._identity_user_id or "").strip()
+        placeholders = {"name": self._name, "code": code}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get(CONF_CODE_SAVED):
+                self._pending_options[CONF_CODE_SAVED] = True
+                return self._create_entry()
+            # An unticked box is not an accident to be tolerated: this is the one
+            # moment the number is on screen, and afterwards it lives only in the
+            # config entry the person cannot read.
+            errors[CONF_CODE_SAVED] = "must_confirm"
+        return self.async_show_form(
+            step_id="save_code",
+            data_schema=vol.Schema({vol.Optional(CONF_CODE_SAVED, default=False): bool}),
+            description_placeholders=placeholders,
+            errors=errors,
         )
 
     # -- Reconfigure / re-pair an existing entry -----------------------------

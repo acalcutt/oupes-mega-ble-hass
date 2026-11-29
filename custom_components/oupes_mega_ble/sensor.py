@@ -26,7 +26,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import CONF_USER_ID, DOMAIN
 from .coordinator import OUPESMegaCoordinator
 from .protocol import (
     ATTR_MAP,
@@ -526,6 +526,38 @@ def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
 
 # -- Entity class -------------------------------------------------------------
 
+class OUPESPairingCodeSensor(SensorEntity):
+    """The station's five-digit pairing code, for the people who want it on screen.
+
+    DISABLED BY DEFAULT (2026-11-29). On a WP station the device key is
+    md5(code)[:10] and the station accepts no pair the vendor app did not write,
+    so this number is the whole recovery credential - setup asks for it once and
+    a repair verifies it. Shipping it as an enabled entity would put it in every
+    user's recorder database and every dashboard screenshot for no benefit, so it
+    follows the same pattern as the per-pack voltage sensor: switch it on when you
+    want it, otherwise it stays out of the way.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:key-variant"
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
+        self.coordinator = coordinator
+        self._attr_unique_id = f"{entry.entry_id}_pairing_code"
+        self._attr_name = "Pairing Code"
+        self._attr_device_info = _device_info(coordinator)
+        code = str(entry.options.get(CONF_USER_ID) or "").strip()
+        self._attr_native_value = code or None
+
+    @property
+    def available(self) -> bool:
+        """Independent of the BLE link: the code is a stored value, not a reading."""
+        return bool(self._attr_native_value)
+
+
 class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
     """A single numeric sensor reading from an OUPES Mega device."""
 
@@ -964,6 +996,8 @@ async def async_setup_entry(
 
     # Add main device sensors immediately.
     wp_family = series == "guardian"
+    if wp_family and str(entry.options.get(CONF_USER_ID) or "").strip():
+        async_add_entities([OUPESPairingCodeSensor(coordinator, entry)])
     async_add_entities(
         OUPESMegaSensor(coordinator, _resolve(desc), entry)
         for desc in SENSOR_DESCRIPTIONS
