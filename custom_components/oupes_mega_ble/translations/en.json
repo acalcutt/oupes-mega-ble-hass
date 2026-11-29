@@ -127,7 +127,7 @@
       },
       "save_code": {
         "title": "Save your pairing code",
-        "description": "**{code}**\n\nThis five-digit number is the only thing needed to add **{name}** again later - after a Home Assistant rebuild, an integration reinstall, or if the Cleanergy app stops working. It is not your email address, and it is not stored anywhere you can recover it from except your own notes.\n\nWrite it down somewhere you keep credentials. Setup can't finish until you confirm you have it.",
+        "description": "**{code}**\n\nThis five-digit number is the only thing needed to add **{name}** again later - after a Home Assistant rebuild, an integration reinstall, or if the Cleanergy app stops working. It is not your email address, and it is not stored anywhere you can recover it from except your own notes.\n\nWrite it down somewhere you keep credentials. Setup can't finish until you confirm you have it.\n\nDo not factory-reset the station or remove it from the Cleanergy app. Both make the station forget the pairing it was given, and after that only the app can bind it again - the code re-adds Home Assistant, it cannot re-pair a station that has lost its pairing.",
         "data": {
           "code_saved": "I have saved this number"
         }
@@ -235,7 +235,7 @@
   "issues": {
     "save_pairing_code": {
       "title": "Save the OUPES pairing code",
-      "description": "**{name}** can be added again from its five-digit pairing code alone, without the Cleanergy app - but only if you have it. Home Assistant cannot show it to you later if the config entry is lost.\n\nOpen the integration's **Configure** screen, write the number down, then verify it here.",
+      "description": "**{name}** can be added again from its five-digit pairing code alone, without the Cleanergy app - but only if you have it. Home Assistant cannot show it to you later if the config entry is lost.\n\nOpen the integration's **Configure** screen, write the number down, then verify it here.\n\nDo not factory-reset the station or remove it from the Cleanergy app. Both make the station forget the pairing it was given, and after that only the app can bind it again - the code re-adds Home Assistant, it cannot re-pair a station that has lost its pairing.",
       "fix_flow": {
         "step": {
           "init": {
