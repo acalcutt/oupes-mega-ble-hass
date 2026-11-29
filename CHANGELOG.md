@@ -1,3 +1,20 @@
+## 1.4.28 - 2026-11-28
+
+* **AC Charging Power as a number entity (register 106, watts).** The app's AC Charging Power screen
+  showed 900 W and register 106 read 900; writing 1200 from Home Assistant moved the app to 1200 W, so
+  the mapping is 1:1 in watts in both directions. Range 200-3600 W, step 100: the app narrows its own
+  slider to 200-1800 W on a 120 V feed and doubles it on 240 V, so the entity allows the wider range and
+  lets the station clamp what the feed cannot supply.
+
+  One thing it cannot do: the station only accepts this write with the unit's **rear physical switch in
+  the Adjust position**. With the switch on Maximum the write is ignored, and that is a hardware
+  interlock, not a limitation of the entity - documented in the settings table.
+
+  Also queried now: 113, which mirrors 106 (not yet confirmed to track writes).
+
+* Yesterday's note that 106 read 900 while the app showed 1800 W was a comparison of two different
+  screens (fast-charge vs Adjust), not a scale factor. `docs`/settings map corrected.
+
 ## 1.4.27 - 2026-11-28
 
 * **The three battery limits now sit next to each other in Home Assistant.** The device page sorts
