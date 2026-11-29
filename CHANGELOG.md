@@ -1,3 +1,10 @@
+## 1.4.32 - 2026-11-29
+
+* **The diagnostics test now runs standalone, which is how CI runs every test file.** Without pytest
+  the conftest stubs are not loaded, so importing the integration (which imports homeassistant) failed
+  with `ModuleNotFoundError` and both pytest jobs went red on the v1.4.30 and v1.4.31 pushes. Nothing
+  in the integration changed: 1.4.30 and 1.4.31 are fine to install, this only fixes the suite.
+
 ## 1.4.31 - 2026-11-29
 
 * **Setup now asks you to save the five-digit pairing code, and Repairs checks that you did.** On a
