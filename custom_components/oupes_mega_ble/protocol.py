@@ -316,6 +316,28 @@ def _field(s: str, n: int) -> bytes:
     return s.encode("ascii", "ignore").ljust(n, b"\x00")[:n]
 
 
+# Attributes whose value may legitimately be NEGATIVE.  The TLV values are raw
+# little-endian integers; reading one as unsigned turns a small negative into a value near
+# 4.29e9, which is what a Mega 2 Pro reported for grid input while it was exporting in EPS
+# mode (issue #2: 4,294,967,196 = 2^32 - 100, i.e. -100 W).  Grid input is the only
+# telemetry field observed to go negative: solar and total input are sums of sources and
+# have only been seen at or above zero, so they stay unsigned on purpose - a value that
+# suddenly reads ~4.29e9 there would mean a different bug worth seeing, not one to mask.
+SIGNED_ATTRS: frozenset[int] = frozenset({
+    22,   # grid input power (W) - negative while exporting
+})
+
+
+def _decode_attr_int(attr: int, val_bytes: bytes) -> int:
+    """Little-endian TLV value, sign-extended for the attributes that can go negative."""
+    if not val_bytes:
+        return 0
+    value = int.from_bytes(val_bytes, "little")
+    if attr in SIGNED_ATTRS and len(val_bytes) == 4 and value >= 0x80000000:
+        value -= 0x100000000
+    return value
+
+
 def derive_device_key(user_id: int) -> str:
     """The binding key the vendor app writes for an account's own user id.
 
@@ -735,7 +757,7 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
             if length >= 1 and i + 2 + length <= len(data) - 1:
                 attr = data[i + 2]
                 val_bytes = data[i + 3: i + 2 + length]
-                results[attr] = int.from_bytes(val_bytes, "little") if val_bytes else 0
+                results[attr] = _decode_attr_int(attr, val_bytes)
             i += 2 + length
         elif (is_settings_response or pkt_index > 0) and 1 <= data[i] <= 8 and i + 1 + data[i] <= len(data) - 1:
             # Compact form: [length][attr][val-...]  - no 0x0A tag.
@@ -744,7 +766,7 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
             length = data[i]
             attr = data[i + 1]
             val_bytes = data[i + 2: i + 1 + length]
-            results[attr] = int.from_bytes(val_bytes, "little") if val_bytes else 0
+            results[attr] = _decode_attr_int(attr, val_bytes)
             i += 1 + length
         elif is_settings_response and data[i] == 0x00:
             break  # Cmd2/3 length-zero terminator
@@ -806,13 +828,13 @@ def parse_packet_sequence(packets: list[bytearray]) -> dict[int, int]:
             if length >= 1 and j + 2 + length <= len(payload):
                 attr = payload[j + 2]
                 val_bytes = payload[j + 3 : j + 2 + length]
-                results[attr] = int.from_bytes(val_bytes, "little") if val_bytes else 0
+                results[attr] = _decode_attr_int(attr, val_bytes)
             j += 2 + length
         elif is_settings and 1 <= payload[j] <= 8 and j + 1 + payload[j] <= len(payload):
             length = payload[j]
             attr = payload[j + 1]
             val_bytes = payload[j + 2 : j + 1 + length]
-            results[attr] = int.from_bytes(val_bytes, "little") if val_bytes else 0
+            results[attr] = _decode_attr_int(attr, val_bytes)
             j += 1 + length
         elif is_settings and payload[j] == 0x00:
             break
