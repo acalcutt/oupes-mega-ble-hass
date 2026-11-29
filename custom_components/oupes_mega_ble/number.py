@@ -174,6 +174,27 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
         native_max_value=100,
         native_step=1,
     ),
+    # -- AC charging power (W) ----------------------------------------------
+    # Register 106, 113 mirrors it. 2026-11-28: app showed 900 W and 106 read 900, so it is
+    # watts 1:1 (yesterday's "1800 in app / 900 in register" reading was taken while the
+    # station was still on Fast charge, i.e. two different screens). Only writable when the
+    # rear physical switch is in Adjust mode; the station ignores or rejects otherwise, which
+    # is a hardware interlock, not something this entity can bypass.
+    OUPESNumberDescription(
+        key="ac_charge_power",
+        dpid=106,
+        name="AC Charging Power",
+        icon="mdi:lightning-bolt-outline",
+        native_unit_of_measurement="W",
+        mode=NumberMode.BOX,
+        # The register holds watts, and the app's slider covers 200-1800 W on a 120 V feed.
+        # On 240 V the same input accepts twice the power (3600 W at the top of the scale),
+        # so the entity allows up to 3600 and lets the station enforce what the feed can do -
+        # a hard 1800 here would silently make the setting unusable for 240 V owners.
+        native_min_value=200,
+        native_max_value=3600,
+        native_step=100,
+    ),
     # -- ECO auto-off delays (seconds) --------------------------------------
     OUPESNumberDescription(
         key="ac_eco_time",

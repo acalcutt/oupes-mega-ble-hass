@@ -473,6 +473,7 @@ board values are written and the Cleanergy app reflects them within a few second
 | Battery Limit - Discharge (Lower) | 66 | % | 0–100 | Station stops discharging here and the house falls to grid. App recommends 10 %. Set it **high** and the loads drop to grid much earlier - reversible from the same entity |
 | Battery Limit - Charge (Upper) | 67 | % | 0–100 | Hard ceiling the **station itself** enforces - independent of Home Assistant, so it holds even if HA is down. App recommends 90 %. Set it **below the current SoC** and the station simply stops charging until the pack falls under it |
 | Night Mode Window Start / End | 65 | time | 00:00–23:59 | One register, `(end << 16) | start` in minutes from midnight; a write re-packs the pair so setting one end never clobbers the other. End wraps past midnight |
+| AC Charging Power | 106 | W | 200–3600 | Input power limit. **Writable only with the unit's rear physical switch in the *Adjust* position** - an interlock, not a BLE restriction, so a write made while it is on *Maximum* is ignored by the station. The app's own slider follows the feed: 200–1800 W on 120 V, up to 3600 W on 240 V, which is why the entity allows 3600 and lets the station clamp a value the feed cannot supply. 113 mirrors 106 |
 | Battery Limit - Backup Reserve | 60 | % | 15–100 | The reserve the station holds for outages (app: Energy Management → Energy Backup). **The on/off toggle is app/cloud state** - it writes no register in 27–160, tested with this integration running and disabled - so turn the feature on in the Cleanergy app first; this entity then sets the percentage. Below the threshold the station charges from AC + solar together, so it can buy grid power | The percentage is register 60 (proven), but the on/off toggle writes no register in 27–160 and appears to be app/cloud state. Its own help text says the station charges from AC + solar below this threshold, so enabling it can buy grid power |
 
 ### What the app offers but this integration does not expose
@@ -480,7 +481,6 @@ board values are written and the Cleanergy app reflects them within a few second
 | App setting | Why not |
 |---|---|
 | Scheduled Tasks | registers not identified |
-| AC Charging Power (dpids 106/113, value in watts) | AC inlet only; needs the unit's physical switch on *Adjust* to change |
 | Device Switch, Auto Connect Mode | toggling them moves no register in 27–160; app/cloud state |
 | AC Output Frequency (61, reads 60 Hz) | deliberately not writable - 50/60 Hz affects clocks, motors and the inverter |
 | Restore Default Settings, Firmware Upgrade | destructive / out of scope |

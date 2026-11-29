@@ -167,6 +167,11 @@ _GUARDIAN_SETTINGS: frozenset[int] = _MEGA_SETTINGS | frozenset({
     # 60 = Energy Backup reserve % (proven 2026-11-28 23:31: 5 -> 25 with the app's
     # slider). The toggle above it writes NO register in 60-160, so the on/off lives
     # outside that range or in the cloud; the percentage is queried for observation.
+    # 106 = AC charging power (W) - PROBE 2026-11-28: yesterday's map read 900 while the
+    # app showed 1800 W. Queried now so the value can be diffed against the app's slider
+    # while the rear switch is in Adjust mode. 113 mirrors it.
+    106,
+    113,
     60,
     64,   # Night Mode on/off (2026-11-27: proven on -> 64 = 1, and 63 goes to 1 too)
     65,   # Night Mode window, DECODED 2026-11-27: (end << 16) | start, both minutes
