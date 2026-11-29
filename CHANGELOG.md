@@ -1,3 +1,20 @@
+## 1.4.30 - 2026-11-29
+
+* **Setup now asks you to save the five-digit pairing code, and Repairs checks that you did.** On a
+  `WP` station the device key is `md5(user ID)[:10]` and the station accepts no pair it did not get
+  from the vendor app, so that number is the entire recovery credential - it re-adds Home Assistant
+  after a rebuild or an integration reinstall with no app, account or internet. Setup shows it once
+  and will not finish until the box is ticked; entries installed before this release get a fixable
+  repair that asks for the digits you saved and clears itself only when they match. Neither text
+  claims it can undo a factory reset or a removal from the Cleanergy app, because it cannot.
+* **The code is also an entity, disabled by default.** `Pairing Code`, diagnostic, off unless you
+  enable it - the same treatment as per-pack voltage, so it does not sit in everybody's recorder
+  database and turn up in dashboard screenshots. It reads a stored value, so it stays available when
+  the Bluetooth link does not.
+* **Diagnostics no longer hand out the pairing pair.** New `diagnostics.py`: user ID, device key and
+  openId are redacted, while `identity_source` and a `key_derives_from_user_id` boolean stay, which is
+  what a bug report actually needs.
+
 ## 1.4.29 - 2026-11-28
 
 * **The Adjust-mode interlock is now visible on the entity itself.** Home Assistant has no per-entity
