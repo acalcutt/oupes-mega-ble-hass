@@ -1,3 +1,13 @@
+## 1.4.29 - 2026-11-28
+
+* **The Adjust-mode interlock is now visible on the entity itself.** Home Assistant has no per-entity
+  help text, so `AC Charging Power` carries a `note` attribute saying the rear switch must be in
+  Adjust, that a write on Maximum/Fast is silently ignored, and what the app's own slider range is.
+  Number descriptions gained an optional `note` field for this; other settings can use it later.
+* **Corrected a wrong README line**: "with it on Fast ... this does not affect anything this integration
+  exposes" stopped being true in 1.4.28, when register 106 became an entity. It now names both affected
+  settings (AC Charging Power 106, Energy Backup Reserve 60) and describes the silent revert.
+
 ## 1.4.28 - 2026-11-28
 
 * **AC Charging Power as a number entity (register 106, watts).** The app's AC Charging Power screen
