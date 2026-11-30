@@ -978,6 +978,24 @@ WH_PER_BATTERY_UNIT: dict[str, int] = {
     "guardian": 4608,
 }
 
+# Nameplate per battery unit for a product whose capacity differs from its firmware family.
+# The Mega 2 Pro reports product id LtQmdj, which the catalog files under the `WP`/guardian
+# family (correct for its protocol behaviour, which really is WP), but it holds 2048 Wh per
+# unit, not the Guardian's 4608 - so its stored-energy and runtime sensors read roughly twice
+# what the pack can do (issue #2: 4147 Wh on a 2048 Wh station).
+WH_PER_BATTERY_UNIT_BY_PRODUCT: dict[str, int] = {
+    "LtQmdj": 2048,   # Mega 2 Pro, owner-reported 2026-11-30, main unit only, no packs
+}
+
+
+def wh_per_battery_unit(series: str, product_id: str | None) -> int | None:
+    """Nameplate Wh of one battery unit: the product's own value when we have one, else the
+    series default. None means "capacity not known to us" - the derived sensors stay unknown
+    rather than inventing a number."""
+    if product_id and product_id in WH_PER_BATTERY_UNIT_BY_PRODUCT:
+        return WH_PER_BATTERY_UNIT_BY_PRODUCT[product_id]
+    return WH_PER_BATTERY_UNIT.get(series)
+
 # Energy the station itself burns while awake with the AC output energised,
 # per product series (W).  NOT visible in any output register: the AC/pack
 # watt sensors mirror each other and both exclude the inverter stage's own
@@ -1055,6 +1073,7 @@ def stored_energy_wh(
     series: str,
     attrs: dict[int, int],
     ext_batteries: dict[int, dict[int, int]] | None,
+    product_id: str | None = None,
 ) -> float | None:
     """Sum of (SoC x nameplate Wh) over the main unit + every reporting pack.
 
@@ -1067,7 +1086,7 @@ def stored_energy_wh(
     A real 0% contributes 0 Wh and is still "seen"; an impossible SoC (226 million
     percent and friends) contributes nothing at all.
     """
-    wh_unit = WH_PER_BATTERY_UNIT.get(series)
+    wh_unit = wh_per_battery_unit(series, product_id)
     if wh_unit is None:
         return None
     # v1.4.23: was `max(0, min(100, soc))`, which turned one corrupt frame
@@ -1137,12 +1156,13 @@ def missing_energy_wh(
     series: str,
     attrs: dict[int, int],
     ext_batteries: dict[int, dict[int, int]] | None,
+    product_id: str | None = None,
 ) -> float | None:
     """Headroom to full: (100 - SoC) x nameplate Wh over the same units that
     stored_energy_wh counts (single inclusion rule for the whole family of
     derived sensors).  0.0 means every reporting unit sits at 100%; None
     means nothing reported / capacity unknown."""
-    wh_unit = WH_PER_BATTERY_UNIT.get(series)
+    wh_unit = wh_per_battery_unit(series, product_id)
     if wh_unit is None:
         return None
     total = 0.0
@@ -1211,6 +1231,7 @@ def battery_status(
     series: str,
     attrs: dict[int, int],
     ext_batteries: dict[int, dict[int, int]] | None,
+    product_id: str | None = None,
 ) -> str | None:
     """One word for what the battery is doing: Charging / Discharging /
     Full / Idle, or None when nothing reported (entity -> unavailable).
@@ -1223,9 +1244,9 @@ def battery_status(
     _MIN_MEANINGFUL_LOAD_W hysteresis floor as both time sensors, so
     "Idle" means exactly "the load/input is below the refusal threshold".
     """
-    if WH_PER_BATTERY_UNIT.get(series) is None:
+    if wh_per_battery_unit(series, product_id) is None:
         return None
-    missing = missing_energy_wh(series, attrs, ext_batteries)
+    missing = missing_energy_wh(series, attrs, ext_batteries, product_id)
     if missing is None:
         return None
     load = total_load_w(attrs)

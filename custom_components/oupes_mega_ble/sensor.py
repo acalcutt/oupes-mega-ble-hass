@@ -45,7 +45,7 @@ from .protocol import (
     absorption_chord_w,
     meter_priority_w,
     cold_start_rate_w,
-    WH_PER_BATTERY_UNIT,
+    wh_per_battery_unit,
     total_load_w,
     awake_idle_draw_w,
     inverter_overhead_w,
@@ -654,6 +654,7 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
                 self.coordinator.product_series,
                 self.coordinator.data["attrs"],
                 self.coordinator.effective_ext_batteries(),
+                self.coordinator.product_id,
             )
         if desc.key == "ac_power_inclusive":
             ac = self.coordinator.data["attrs"].get(5)
@@ -675,10 +676,11 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
             return round(inverter_overhead_w(float(ac))) if enabled else 0
         if desc.key == "runtime_estimate":
             energy = stored_energy_wh(
-                self.coordinator.product_series,
-                self.coordinator.data["attrs"],
-                self.coordinator.data.get("ext_batteries"),
-            )
+                    self.coordinator.product_series,
+                    self.coordinator.data["attrs"],
+                    self.coordinator.data.get("ext_batteries"),
+                    self.coordinator.product_id,
+                )
             load = total_load_w(self.coordinator.data["attrs"])
             # TOTAL load, not net drain: the number answers "if the input
             # stopped right now, how long does the house run?" — which is
@@ -699,6 +701,7 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
                 self.coordinator.product_series,
                 self.coordinator.data["attrs"],
                 self.coordinator.data.get("ext_batteries"),
+                self.coordinator.product_id,
             )
             # v1.4.23 OWNER-MATH PRIMARY (owner directive 2026-11-01: "it
             # should be simple - base it off usage and total input, we
@@ -770,7 +773,8 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
                 ) <= 0:
                     slope = soc_slope_w(
                         getattr(self.coordinator, "soc_samples", ()),
-                        WH_PER_BATTERY_UNIT.get(self.coordinator.product_series),
+                        wh_per_battery_unit(self.coordinator.product_series,
+                                            self.coordinator.product_id),
                     )
                     if slope:
                         charge_w += slope
@@ -824,6 +828,7 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
                     self.coordinator.product_series,
                     self.coordinator.data["attrs"],
                     self.coordinator.data.get("ext_batteries"),
+                    self.coordinator.product_id,
                 )
                 if status == "Full" or (deficit is not None and deficit <= 0.0):
                     return "Full"
@@ -846,6 +851,7 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
                     self.coordinator.product_series,
                     self.coordinator.data["attrs"],
                     self.coordinator.data.get("ext_batteries"),
+                    self.coordinator.product_id,
                 ),
             )
         if desc.key == "battery_status":
@@ -853,6 +859,7 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
                 self.coordinator.product_series,
                 self.coordinator.data["attrs"],
                 self.coordinator.data.get("ext_batteries"),
+                self.coordinator.product_id,
             )
         if desc.slot is not None:
             lookup = desc.data_key if desc.data_key is not None else desc.attr
