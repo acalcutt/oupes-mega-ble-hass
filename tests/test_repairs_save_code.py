@@ -29,12 +29,21 @@ def test_issue_is_raised_from_setup_and_cleared_when_saved():
     assert "is_fixable=True" in helper
 
 
-def test_issue_text_does_not_carry_the_number():
-    """Issue data is stored in .storage/repairs and can surface in diagnostics."""
+def test_the_form_shows_the_code_but_the_issue_data_never_does():
+    """Issue data lands in .storage/repairs and can surface in diagnostics.
+
+    The *data* must stay free of the number; the fix flow's description shows it on purpose, because
+    a repair that asks for a code the user was never given is a dead end (it is fixable, so it
+    cannot be dismissed either).
+    """
     desc = _STRINGS["issues"]["save_pairing_code"]["fix_flow"]["step"]["init"]["description"]
-    assert "{code}" not in desc
+    assert "{code}" in desc
     assert "{user_id}" not in desc
-    assert "Configure" in desc
+    assert '"code": code' in _REPAIRS
+    # the issue itself is created with entry_id only
+    init_src = open("custom_components/oupes_mega_ble/__init__.py", encoding="utf-8").read()
+    at = init_src.index("translation_key=\"save_pairing_code\"")
+    assert "data={\"entry_id\": entry.entry_id}" in init_src[at:at + 300]
 
 
 def test_mismatch_keeps_the_issue_open():

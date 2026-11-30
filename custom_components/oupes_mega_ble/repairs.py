@@ -53,11 +53,20 @@ class SavePairingCodeRepairFlow(RepairsFlow):
                 ir.async_delete_issue(self.hass, DOMAIN, f"save_code_{self._entry_id}")
                 return self.async_create_entry(title="", data={})
 
+        # Show the code in the form. Asking someone to type a number they were never given is
+        # how this repair became a dead end: it is fixable, so it cannot be dismissed either.
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        code = ""
+        if entry is not None:
+            code = str(entry.options.get(CONF_USER_ID) or "")
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({vol.Required("code"): str}),
             errors=errors,
-            description_placeholders={"entry": self._entry_id},
+            description_placeholders={
+                "entry": self._entry_id,
+                "code": code or "unknown",
+            },
         )
 
 
