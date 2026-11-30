@@ -31,8 +31,19 @@ manual GitHub step to forget. There is still an order to get right locally:
 
 ```bash
 git tag vX.Y.Z                    # lightweight is fine; the workflow handles it
-git push fork release --follow-tags
-git push fork vX.Y.Z              # --follow-tags only pushes *annotated* tags
+git push fork vX.Y.Z              # tag FIRST - see below
+git push fork release
+```
+
+**The tag goes first, deliberately.** `tests/test_release_pipeline_guards.py` fails a tree whose
+CHANGELOG declares a version with no matching tag ("Unreleased entries belong in the checklist's
+prepare step, not on main"). Pushing `release` before the tag therefore turns the tests workflow red
+on every release — it did, from v1.4.30 through v1.4.35 — and the tag push then produces a second,
+green run. `--follow-tags` does not help: it only pushes *annotated* tags. Either push the tag first
+or push both refs in one command:
+
+```bash
+git push fork release vX.Y.Z
 ```
 
 ## 3. Verify the invariant (30 seconds, non-optional)
