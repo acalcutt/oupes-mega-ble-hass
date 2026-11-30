@@ -212,6 +212,36 @@ _EXODUS_SETTINGS: frozenset[int] = frozenset({
     113,  # DC ECO threshold
 })
 
+# Keys the "ups" series (UPS 1200 / UPS 1800) never reports. Its payload carries none of the
+# output-status bitfield (attr 1), grid/solar/total input, DC 12V or the expansion count, so the
+# entities read `unknown` for ever - akessel56's v1.4.35 report, unchanged since v1.4.23.
+# They are not created on that series at all: an entity a model cannot report is noise, and asking
+# the user to enable it is worse. No UPS 1800 evidence yet - restrict here if it turns out to
+# differ.
+UPS_UNSUPPORTED_KEYS: frozenset[str] = frozenset({
+    "ac_output",              # binary sensor + switch
+    "dc_output",
+    "dc12v_output_switch",
+    "usb_output",
+    "usb_output_switch",
+    "dc_12v_output",
+    "expansion_battery_count",
+    "grid_input_power",
+    "solar_input_power",
+    "total_input_power",
+})
+
+
+def unsupported_on_series(series: str, key: str) -> bool:
+    """True when *key* is known to be absent from that series' payload."""
+    return series == "ups" and key in UPS_UNSUPPORTED_KEYS
+
+
+def series_supports_key(series: str, key: str) -> bool:
+    """False when that series must not create *key* at all."""
+    return not unsupported_on_series(series, key)
+
+
 SERIES_SETTINGS: dict[str, frozenset[int]] = {
     # mega_1 uses the same settings as mega but is a separate key so that
     # binary_sensor.py / switch.py can give bit2 a different name:
