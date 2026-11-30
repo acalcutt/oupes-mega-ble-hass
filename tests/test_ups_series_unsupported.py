@@ -8,8 +8,16 @@ have to enable an entity to discover it can never report.
 from __future__ import annotations
 
 import pathlib
+import sys
 
-from custom_components.oupes_mega_ble.const import UPS_UNSUPPORTED_KEYS, unsupported_on_series
+# CI also runs every test file as a plain script (`python tests/test_*.py`), where conftest.py is
+# never loaded: no HA stubs, so import the module itself rather than the package (whose __init__
+# pulls in homeassistant).
+sys.path.insert(
+    0, str(pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "oupes_mega_ble")
+)
+
+from const import UPS_UNSUPPORTED_KEYS, unsupported_on_series  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "oupes_mega_ble"
 
