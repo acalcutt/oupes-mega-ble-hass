@@ -115,7 +115,7 @@ MODEL_CATALOG: dict[str, tuple[str, str]] = {
     "gF7XRS": ("S024 Lite", "exodus"),
     "H99Evi": ("S1 Lite", "exodus"),
     "oB6OKs": ("Guardian 6000", "guardian"),
-    "LtQmdj": ("HP2500", "guardian"),
+    "LtQmdj": ("Mega 2 Pro", "guardian"),
     "95haDY": ("D5 V2", "guardian"),
     "xLtGhT": ("S2 V2", "other"),
     "5cY3Mf": ("DC 800", "other"),
