@@ -1183,6 +1183,23 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> FlowResult:
         """Run re-pairing / WiFi provisioning in the background."""
         if self._reconfigure_task is None:
+            # The station serves ONE Bluetooth client. With continuous connection on, the
+            # running coordinator holds that slot, so a claim issued from here competes with
+            # this integration for its own station - which is exactly the "solid Bluetooth
+            # light but the claim never completes" the owner saw at the unit on 2026-11-30.
+            # Release the link first; the flow reloads the entry afterwards, which brings the
+            # coordinator back.
+            # Unload the entry, not just the coordinator: the coordinator's continuous task
+            # reconnects on its own ("reconnecting in 30s"), so a plain shutdown left something
+            # grabbing the station's single BLE slot moments into the claim (owner, at the unit,
+            # 2026-11-30: the Bluetooth light went solid before the claim ran). The flow reloads
+            # the entry after saving, which starts it again.
+            unload_entry = self._get_reconfigure_entry()
+            if unload_entry.entry_id in self.hass.data.get(DOMAIN, {}):
+                try:
+                    await self.hass.config_entries.async_unload(unload_entry.entry_id)
+                except Exception:  # noqa: BLE001 - a wedged link must not block the claim
+                    _LOGGER.debug("reconfigure: unloading the entry failed", exc_info=True)
             kwargs = {
                 "hass": self.hass,
                 "address": self._address,
@@ -1237,6 +1254,13 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if result == PairingResult.SUCCESS:
             return self.async_show_progress_done(next_step_id="reconfigure_save")
+
+        # The claim step unloaded the entry to free the station's single BLE slot. On failure the
+        # flow returns to the form instead of saving, so the entry has to be brought back here or
+        # it stays unloaded and Home Assistant goes blind until the next restart.
+        entry = self._get_reconfigure_entry()
+        if entry.entry_id not in self.hass.data.get(DOMAIN, {}):
+            self.hass.async_create_task(self.hass.config_entries.async_reload(entry.entry_id))
 
         if result == PairingResult.DEVICE_NOT_FOUND:
             self._pairing_error = "pairing_device_not_found"
