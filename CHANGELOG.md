@@ -1,3 +1,20 @@
+## 1.4.37 - 2026-11-30
+
+* **The pairing-code repair shows the code.** It asked the user to type their five-digit code to
+  confirm they had saved it, but nothing ever displayed it - the issue text pointed at *Configure*
+  instead - and a fixable repair cannot be dismissed. Anyone who had not written the number down was
+  stuck with a repair they could neither complete nor ignore. The code is still absent from the
+  issue data (that is persisted in `.storage/repairs` and can surface in diagnostics); it is shown in
+  the fix dialog, which is rendered on demand.
+* **UPS 1200 / UPS 1800 no longer create entities their firmware never reports.** Eleven entities -
+  AC/Car/USB output (binary sensors and switches), DC 12V output, expansion battery count and
+  grid/solar/total input power - read `unknown` for ever on a UPS 1200, on 1.4.23 and 1.4.35 alike,
+  because that model's payload carries none of those fields. Disabling them by default would have
+  made users enable an entity just to discover it can never report, so they are **not created on the
+  `ups` series at all**. Every field the unit does send is unchanged, and other series are untouched.
+  Existing entries keep their old registry rows, which turn `unavailable` - delete them if you want
+  them gone.
+
 ## 1.4.36 - 2026-11-30
 
 * **Re-pairing releases the station's Bluetooth link before it claims.** A `WP` station serves one
