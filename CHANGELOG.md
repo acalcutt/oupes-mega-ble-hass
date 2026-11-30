@@ -1,3 +1,15 @@
+## 1.4.36 - 2026-11-30
+
+* **Re-pairing releases the station's Bluetooth link before it claims.** A `WP` station serves one
+  BLE client, and with continuous connection enabled the coordinator holds that slot - its
+  background task even reconnects by itself ("reconnecting in 30s"). A claim started from
+  *Reconfigure* therefore competed with this integration for its own station; at the unit the
+  Bluetooth indicator went solid before the claim ran. The flow now unloads the entry first and the
+  entry is reloaded when it finishes.
+* **A failed re-pair brings the entry back.** Because the claim unloads the entry, a failure used to
+  leave Home Assistant blind to the station until the next restart. The flow reloads it explicitly
+  now.
+
 ## 1.4.35 - 2026-11-30
 
 * **Capacity comes from the product id, not the firmware family.** A Mega 2 Pro reports product id
