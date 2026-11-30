@@ -985,6 +985,7 @@ WH_PER_BATTERY_UNIT: dict[str, int] = {
 # what the pack can do (issue #2: 4147 Wh on a 2048 Wh station).
 WH_PER_BATTERY_UNIT_BY_PRODUCT: dict[str, int] = {
     "LtQmdj": 2048,   # Mega 2 Pro, owner-reported 2026-11-30, main unit only, no packs
+    "uAsyax": 369,    # UPS 1200: vendor spec 368.64 Wh (non-expandable LiFePO4), 1200 W output
 }
 
 

@@ -26,9 +26,15 @@ def test_other_guardian_products_keep_the_family_value():
     assert wh("guardian", None) == 4608
 
 
+def test_the_ups_1200_uses_its_own_nameplate():
+    """Vendor spec: 368.64 Wh, rounded to a whole number here."""
+    assert wh("ups", "uAsyax") == 369
+
+
 def test_unknown_family_stays_unknown():
     assert wh("mega", "O44A5o") is None
-    assert wh("ups", "uAsyax") is None
+    # UPS 1800 shares the series but its capacity is not known yet
+    assert wh("ups", "QWlryl") is None
 
 
 def test_stored_energy_scales_by_the_station_s_not_the_family():
