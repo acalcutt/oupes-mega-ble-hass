@@ -1,0 +1,41 @@
+"""The UPS 1200/1800 payloads carry none of these fields, so those entities are never created.
+
+akessel56's v1.4.35 entity dump lists eleven entities stuck on `unknown` on a UPS 1200 (AC output and
+the other output bits, DC 12V, expansion count, grid/solar/total input) - unchanged since v1.4.23.
+They are filtered out on that series: "not supported" must not read as "broken", and no user should
+have to enable an entity to discover it can never report.
+"""
+from __future__ import annotations
+
+import pathlib
+
+from custom_components.oupes_mega_ble.const import UPS_UNSUPPORTED_KEYS, unsupported_on_series
+
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "oupes_mega_ble"
+
+
+def test_ups_is_the_only_series_with_absent_fields():
+    assert unsupported_on_series("ups", "grid_input_power")
+    assert unsupported_on_series("ups", "ac_output")
+    for series in ("guardian", "mega", "mega_1", "exodus", "lp", "portable", "other", "unknown"):
+        assert not unsupported_on_series(series, "grid_input_power")
+        assert not unsupported_on_series(series, "ac_output")
+
+
+def test_every_platform_filters_instead_of_hiding():
+    """Not created at all - asking the user to enable an entity the model cannot report is worse."""
+    for name in ("sensor.py", "binary_sensor.py", "switch.py"):
+        src = (ROOT / name).read_text(encoding="utf-8")
+        assert "unsupported_on_series(series, desc.key)" in src, name
+        setup = src[src.index("async def async_setup_entry"):]
+        assert "_attr_entity_registry_enabled_default" not in setup, name
+    # the pairing-code sensor is the one entity that stays opt-in, on purpose
+    sensor_src = (ROOT / "sensor.py").read_text(encoding="utf-8")
+    assert sensor_src.count("_attr_entity_registry_enabled_default = False") == 1
+
+
+def test_the_known_absent_keys_are_listed():
+    for key in ("ac_output", "dc_output", "usb_output", "dc12v_output_switch",
+                "usb_output_switch", "dc_12v_output", "expansion_battery_count",
+                "grid_input_power", "solar_input_power", "total_input_power"):
+        assert key in UPS_UNSUPPORTED_KEYS, key

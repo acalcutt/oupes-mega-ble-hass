@@ -18,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id, SERIES_SETTINGS
+from .const import DOMAIN, series_from_product_id, SERIES_SETTINGS, unsupported_on_series
 from .coordinator import OUPESMegaCoordinator
 from .protocol import (
     OUTPUT_AC_BIT,
@@ -329,6 +329,7 @@ async def async_setup_entry(
         OUPESMegaSwitch(coordinator, _resolve(desc), entry)
         for desc in SWITCH_DESCRIPTIONS
         if not (desc.key == "usb_output_switch" and series in _SERIES_WITHOUT_USB_SWITCH)
+        and not unsupported_on_series(series, desc.key)
     ]
 
     # Setting switches are filtered by the device's model series.

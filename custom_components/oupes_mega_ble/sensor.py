@@ -51,7 +51,7 @@ from .protocol import (
     inverter_overhead_w,
     OUTPUT_AC_BIT,
 )
-from .const import series_from_product_id
+from .const import series_from_product_id, unsupported_on_series
 
 
 def _device_info(coordinator: OUPESMegaCoordinator) -> DeviceInfo:
@@ -1010,6 +1010,8 @@ async def async_setup_entry(
         for desc in SENSOR_DESCRIPTIONS
         if (wp_family or desc.key not in _WP_ONLY_SENSOR_KEYS)
         and (wp_family or desc.key not in _GUARDIAN_ONLY_SENSOR_KEYS)
+        # A field the series never sends is not created at all (UPS_UNSUPPORTED_KEYS).
+        and not unsupported_on_series(series, desc.key)
     )
 
     # Ext-battery entities are created on-demand the first time each slot

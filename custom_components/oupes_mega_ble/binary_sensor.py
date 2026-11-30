@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id
+from .const import DOMAIN, series_from_product_id, unsupported_on_series
 from .coordinator import OUPESMegaCoordinator
 from .sensor import _device_info
 
@@ -132,4 +132,6 @@ async def async_setup_entry(
     async_add_entities(
         OUPESMegaBinarySensor(coordinator, _resolve(desc), entry)
         for desc in BINARY_SENSOR_DESCRIPTIONS
+        # A field the series never sends is not created at all (UPS_UNSUPPORTED_KEYS).
+        if not unsupported_on_series(series, desc.key)
     )
