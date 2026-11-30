@@ -1,3 +1,11 @@
+## 1.4.38 - 2026-11-30
+
+* **Test-only fix for 1.4.37's CI.** `tests/test_ups_series_unsupported.py` imported the integration
+  package, whose `__init__` pulls in `homeassistant`; the suite's standalone runner (`python
+  tests/test_*.py`, no conftest, no HA stubs) therefore failed on both Python versions. It imports
+  the `const` module directly now. No integration code changed since 1.4.37 - same behaviour, the
+  test job just goes green again.
+
 ## 1.4.37 - 2026-11-30
 
 * **The pairing-code repair shows the code.** It asked the user to type their five-digit code to
