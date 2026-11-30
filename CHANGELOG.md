@@ -1,3 +1,15 @@
+## 1.4.35 - 2026-11-30
+
+* **Capacity comes from the product id, not the firmware family.** A Mega 2 Pro reports product id
+  `LtQmdj`, which the catalog files under the `WP`/guardian family - correct, because that is how it
+  speaks the protocol - but it holds **2048 Wh** per unit, not the Guardian's 4608, so its stored
+  energy read 4147 Wh at 90 % instead of 1843. The family flag stays untouched (it decides which
+  entities and settings exist); only the nameplate changed.
+* **UPS 1200: 369 Wh** (vendor spec 368.64 Wh, non-expandable LiFePO4), so its stored-energy and
+  runtime sensors stop being unknown. The UPS 1800 shares the family and stays unknown rather than
+  borrowing a number.
+* `LtQmdj` is also named **Mega 2 Pro** now instead of "HP2500".
+
 ## 1.4.34 - 2026-11-29
 
 * **Setup asks you to save the five-digit pairing code, and Repairs checks that you did.** On a `WP`
