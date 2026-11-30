@@ -551,6 +551,27 @@ based on the BLE product ID.
 
 ---
 
+## Reporting a problem: the diagnostics download
+
+Home Assistant can package everything this integration knows about your station into one file,
+with the secrets removed:
+
+**Settings -> Devices & Services -> OUPES -> the entry's ⋮ menu -> Download diagnostics**
+
+What is in it: the entry's address, product id and device id, the effective options (poll
+interval, stale timeout, runtime filter), `identity_source`, and a `pairing` block where the
+user id, device key and openId are **redacted**. Two non-secret clues stay on purpose:
+
+- `key_derives_from_user_id` - whether the stored key still matches `md5(user id)[:10]`
+- `user_id_hint` - one trailing digit of the user id, which separates "this station has no user
+  id" from "I cannot find it"
+
+So it is safe to paste into a public issue, and it is the fastest way to show what a station
+actually reports. For raw frames instead, Configure -> *Debug: log raw BLE packets to CSV*
+writes a CSV into your HA config folder.
+
+---
+
 ## Protocol Documentation
 
 See [`debug_info/README.md`](debug_info/README.md) for the complete
