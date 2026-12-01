@@ -23,7 +23,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, series_from_product_id, SERIES_SETTINGS
 from .coordinator import OUPESMegaCoordinator
-from .protocol import build_setting_command
+from .protocol import build_setting_command, sane_percent_limit
 from .sensor import _device_info
 
 
@@ -272,7 +272,13 @@ class OUPESMegaNumber(CoordinatorEntity[OUPESMegaCoordinator], NumberEntity):
         if self.coordinator.data is None:
             return None
         dpid = self.entity_description.dpid
-        return self.coordinator.data["attrs"].get(dpid)
+        raw = self.coordinator.data["attrs"].get(dpid)
+        if self.entity_description.native_unit_of_measurement == "%":
+            # A byte-swapped limit (167772160 for 10) used to reach the automation that compares
+            # SoC against it, where it always read "charge now, any tariff" - see
+            # sane_percent_limit's docstring.
+            return sane_percent_limit(raw)
+        return raw
 
     async def async_set_native_value(self, value: float) -> None:
         """Send a Cmd3 BLE write to change this setting."""
