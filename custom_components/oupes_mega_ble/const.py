@@ -124,6 +124,24 @@ MODEL_CATALOG: dict[str, tuple[str, str]] = {
     "ZlD25j": ("PB300", "portable"),
     "uAsyax": ("UPS 1200", "ups"),
     "QWlryl": ("UPS 1800", "ups"),
+    # Added 2026-12-01 from AppParams.java in Cleanergy 1.7.2 - the full PID table was read out of
+    # the APK, and these entries were missing here. Series assignment is deliberately conservative:
+    #   * D5 V2 Pro speaks the WP/guardian protocol like the D5 V2.
+    #   * The S-series V2 boards follow S2 V2 (xLtGhT), which this catalog already files as "other".
+    #   * 3-in-1 / IPS / HUB are not power stations in the Mega sense; "other" gives them the safe
+    #     minimal setting set.
+    # Names come from the app's own equipment pages. Capacities are NOT guessed - a model without a
+    # nameplate entry simply has no stored-energy figure.
+    "ZQMTK5": ("UPS 800", "ups"),
+    "6DTHtk": ("S1 V2", "other"),
+    "xieIXN": ("S3 V2", "other"),
+    "mix0yI": ("S2 V2 Lite", "other"),
+    "MM6KoE": ("S3 V2 Lite", "other"),
+    "Zr1sys": ("D5 V2 Pro", "guardian"),
+    "l3UwNs": ("IPS", "other"),
+    "n7xO5X": ("3-in-1", "other"),
+    "FpDHkX": ("3-in-1 Simple", "other"),
+    "TmkCKn": ("HUB", "other"),
 }
 
 
