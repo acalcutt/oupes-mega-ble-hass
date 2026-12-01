@@ -3,7 +3,7 @@
 The failure this checklist exists to prevent happened for real: **v1.4.6 and
 v1.4.7 were tagged and pushed, tests were green, and users still saw v1.4.5** -
 because `git push --follow-tags` publishes the *tag*, while GitHub's Releases
-box and HACS "custom repository" installs (which default to tracking **Last
+box and Marketplace "custom repository" installs (which default to tracking **Last
 release**) read the *release object*. Tags do not create release objects. The
 gap was invisible from the command line.
 
@@ -62,7 +62,7 @@ the checklist item above means the notes will be there either way.
 
 ## 4. Field confirmation
 
-- HACS (as a logged-in user or with your friend): the new version offered
+- Marketplace (Settings → Marketplace → Installed → Updates): the new version offered
   within ~5 minutes, or after *Custom repositories → reload*.
 - Live HA box: version in the integration manifest matches, log quiet for a
   few minutes.
