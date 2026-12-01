@@ -33,8 +33,8 @@ required. This build is maintained and tested against the
 > and unusable on Guardian `WP` firmware anyway - see the WiFi note below.
 
 > **WiFi does not work on Guardian / D5 V2 / D5 6000 Plus stations.** A separate
-> [WiFi integration](https://github.com/acalcutt/oupes-mega-wifi-hass) exists - HACS
-> requires one integration per repository, so the two halves of that project were
+> [WiFi integration](https://github.com/acalcutt/oupes-mega-wifi-hass) exists - a store
+> entry holds one integration per repository, so the two halves of that project were
 > split - but on the `WP` firmware family these units have no usable network data
 > path. Reported by the vendor's own app developer, and confirmed here in practice:
 > the station will not carry local telemetry over WiFi by any route, and the vendor
@@ -60,7 +60,7 @@ v1.3.0 is theirs; the differences below are ours.
 Maintainers: releases are cut by the checklist in
 [`docs/RELEASING.md`](docs/RELEASING.md) - pushing a `v*` tag auto-creates the
 GitHub Release via `release-on-tag.yml`, because a tag without a release object
-is invisible to HACS "Last release" tracking (this bit us at v1.4.6/v1.4.7).
+is invisible to Marketplace "Last release" tracking (this bit us at v1.4.6/v1.4.7).
 
 ### v1.4.0
 
@@ -140,13 +140,21 @@ not an option on these models* below). Stations are commonly in garages and outb
 the question is usually range rather than availability — an ESP32 near the unit solves it for
 less than the cost of a cable run.
 
-### HACS (custom repository)
+### Marketplace (the store formerly called HACS)
 
-1. Open **HACS → Integrations**.
-2. Open the three-dot menu and select **Custom repositories**.
-3. Enter `https://github.com/bandit8623/oupes-mega-ble-hass`.
-4. Select **Integration**, click **Add**, and install **OUPES Guardian 6000 V2 BLE**.
-5. Restart Home Assistant — required, HACS only swaps the files on disk.
+Home Assistant 2026.11 replaced HACS with the built-in **Marketplace**. The path to this
+integration:
+
+1. **Settings → Marketplace**.
+2. Click **Add from link** (top right).
+3. Paste `https://github.com/bandit8623/oupes-mega-ble-hass` and confirm.
+4. The repository appears in **Browse**; open it and install
+   **OUPES Guardian 6000 V2 BLE**.
+5. **Restart Home Assistant** — Marketplace only swaps the files on disk, exactly as HACS
+   did. The "Restart required" notice appears in **Settings** until you do.
+
+Updates afterwards are on **Marketplace → Installed → Updates**; the integration also
+creates an `Update` entity, so the usual Home Assistant update workflow works too.
 6. Add the station: accept the Bluetooth discovery card (or add it manually), then
    follow **Choose pairing method** and **Connection settings**. On a Guardian /
    D5 V2 pick **Fetch key from Cleanergy cloud account** and sign in with the same email
@@ -170,7 +178,7 @@ less than the cost of a cable run.
 > to the station, it is the phone borrowing the BLE slot; close the app (or
 > toggle Bluetooth off) and the integration reconnects on its own.
 
-Releases are tagged, so HACS installs a specific version rather than a moving
+Releases are tagged, so Marketplace installs a specific version rather than a moving
 branch. Installing over an existing copy of this integration is fine — the domain
 is unchanged, so entities and the config entry survive.
 
@@ -181,10 +189,11 @@ is unchanged, so entities and the config entry survive.
 
 ### Migrating from another copy of this integration
 
-If HACS already tracks `acalcutt/...` or `HeedfulCrayon/...`, the switch is:
+If Marketplace (or HACS before it) already tracks `acalcutt/...` or `HeedfulCrayon/...`,
+the switch is:
 
-1. Add this repository as a custom repository and install it. It overwrites the
-   same `custom_components/oupes_mega_ble/` directory — expect the entities to go
+1. Add this repository (**Add from link**) and install it. It overwrites the same
+   `custom_components/oupes_mega_ble/` directory — expect the entities to go
    unavailable for one restart.
 2. Restart Home Assistant.
 3. If you are on a `WP` station, re-enter the user ID during the re-add; the
@@ -192,16 +201,15 @@ If HACS already tracks `acalcutt/...` or `HeedfulCrayon/...`, the switch is:
 4. Check the entities are live again, then **untrack** the old repository so its
    update entity cannot offer to overwrite these files.
 
-HACS distinguishes *untracking* a repository from *removing its files*. Removing
-the files deletes `custom_components/oupes_mega_ble/` while the integration is
-still loaded, so Home Assistant errors until you restart and reinstall. Do the
-untrack, not that.
+Untracking is not the same as removing files. Removing deletes
+`custom_components/oupes_mega_ble/` while the integration is still loaded, so Home
+Assistant errors until you restart and reinstall. Do the untrack, not that.
 
-### Keeping HACS from overwriting local edits
+### Keeping Marketplace from overwriting local edits
 
 The `OUPES … Update` entity never installs anything by itself, but "Update all" on
 the dashboard will. If you patch these files by hand, either disable that update
-entity or point HACS at your own fork — otherwise the next "update" silently
+entity or point Marketplace at your own fork — otherwise the next "update" silently
 reverts your changes.
 
 ### Upstream

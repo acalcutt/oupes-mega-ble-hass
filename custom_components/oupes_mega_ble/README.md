@@ -160,7 +160,7 @@ options dialog.
 
 ## Installation
 
-### Option A — Manual (no HACS)
+### Option A — Manual (no Marketplace)
 
 1. Copy the `custom_components/oupes_mega_ble/` folder into your HA configuration
    directory so the path becomes:
@@ -171,18 +171,17 @@ options dialog.
 
 2. Restart Home Assistant.
 
-### Option B — HACS
+### Option B — Marketplace
 
-This repository is HACS-compatible, but it is not yet part of the HACS default
-catalog. Add it as a custom repository:
+Home Assistant 2026.11 replaced HACS with the built-in **Marketplace**:
 
-1. Open **HACS → Integrations**.
-2. Open the three-dot menu and select **Custom repositories**.
-3. Enter `https://github.com/bandit8623/oupes-mega-ble-hass`.
-4. Select **Integration**, click **Add**, and install **OUPES Mega BLE**.
+1. **Settings → Marketplace**.
+2. Click **Add from link** (top right).
+3. Paste `https://github.com/bandit8623/oupes-mega-ble-hass`.
+4. Install **OUPES Mega BLE** from the Browse tab.
 5. Restart Home Assistant.
 
-HACS installs the BLE integration from `custom_components/oupes_mega_ble/`. A
+Marketplace installs the BLE integration from `custom_components/oupes_mega_ble/`. A
 separate WiFi integration exists upstream
 ([acalcutt/oupes-mega-wifi-hass](https://github.com/acalcutt/oupes-mega-wifi-hass))
 for the older models, but **it does not work on Guardian / D5 V2 / D5 6000 Plus
