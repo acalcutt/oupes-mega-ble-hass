@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .const import (
     CONF_ADDRESS,
@@ -46,6 +47,17 @@ async def async_get_config_entry_diagnostics(
 
         pair_derives = hashlib.md5(raw_uid.encode()).hexdigest()[:10] == raw_key
 
+    # Which entities are silent right now. Half of all reports are "X is unknown", and the
+    # answer is usually visible from this list without a second round trip. Ids only - no values,
+    # nothing that identifies the owner.
+    registry = er.async_get(hass)
+    silent = sorted(
+        f"{entity.entity_id}={(hass.states.get(entity.entity_id).state if hass.states.get(entity.entity_id) else 'missing')}"
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if hass.states.get(entity.entity_id) is None
+        or hass.states.get(entity.entity_id).state in ("unknown", "unavailable")
+    )
+
     return {
         "entry": {
             "title": entry.title,
@@ -64,6 +76,10 @@ async def async_get_config_entry_diagnostics(
             for k, v in options.items()
             if k in (CONF_IDENTITY_SOURCE, "continuous_connection", "poll_interval",
                      "live_push_interval", "stale_timeout", "runtime_max")
+        },
+        "entities_not_reporting": {
+            "count": len(silent),
+            "entities": silent[:40],
         },
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),

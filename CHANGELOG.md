@@ -1,3 +1,16 @@
+## 1.4.40 - 2026-11-30
+
+* **A "Report a problem" button that fills in the issue for you.** Pressing it composes a GitHub
+  new-issue link with the integration version, model, product id, series, options, the station's
+  address shortened to its last two octets, and the list of entities that are silent right now - then
+  drops that link into a local notification. **Nothing is sent anywhere**: the integration never
+  phones home, and the issue is created only if the user clicks through and submits it. The user id,
+  device key and openId are never rendered into that text; they are the station's BLE credentials and
+  a GitHub issue is public.
+* **Diagnostics now list the entities that are not reporting.** `entities_not_reporting` gives the
+  count and up to 40 `entity_id=state` pairs, so "X is unknown" reports can be answered without a
+  second round trip. Entity ids only - no values, nothing identifying.
+
 ## 1.4.39 - 2026-11-30
 
 * **A byte-swapped battery limit no longer makes the station charge on-peak.** On a G6 V2, dpid 66
