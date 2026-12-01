@@ -94,6 +94,14 @@ def _install_ha_stubs() -> None:
         async_delete_issue=lambda *a, **k: None,
         IssueSeverity=types.SimpleNamespace(WARNING="warning", ERROR="error"),
     )
+    # Entity registry plumbing (added 2026-11-30 with the retired-entity pass):
+    # __init__.py imports entity_registry at module level.
+    _stub(
+        "homeassistant.helpers.entity_registry",
+        async_get=lambda *a, **k: None,
+        async_entries_for_config_entry=lambda *a, **k: [],
+        RegistryEntryDisabler=types.SimpleNamespace(INTEGRATION="integration"),
+    )
     _stub("homeassistant.components.repairs", RepairsFlow=_anything_cls("RepairsFlow"))
     _stub("homeassistant.data_entry_flow", FlowResult=dict, UnknownFlow=Exception)
     _stub("homeassistant.helpers.device_registry", DeviceInfo=dict)

@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 try:  # HA >= 2024.4 exposes the stop signal as a bus event
@@ -16,6 +17,8 @@ except ImportError:  # older cores only have the legacy constant
     from homeassistant.const import EVENT_HOMEASSISTANT_STOP as _STOP_EVENT
 
 from .const import (
+    series_from_product_id,
+    unsupported_on_series,
     ATTR78_RUNTIME_MAX,
     CONF_ADDRESS,
     CONF_CODE_SAVED,
@@ -163,6 +166,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
+    _async_hide_retired_entities(hass, entry, coordinator.product_id)
+
     # The five-digit pairing code is the only thing that re-adds a WP station
     # later (the key is md5(code)[:10]) and the only thing a factory reset
     # cannot take away. Ask for it once at setup; nag through Repairs until the
@@ -206,6 +211,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(coordinator.stop_continuous_connection)
 
     return True
+
+
+def _async_hide_retired_entities(
+    hass: HomeAssistant, entry: ConfigEntry, product_id: str | None
+) -> None:
+    """Hide registry rows this series no longer provides - never delete them.
+
+    A newer release may stop creating an entity (UPS 1200/1800, 1.4.37: eleven fields that model's
+    payload never carries). The rows created by older versions survive a reload and sit there as
+    `Unavailable` for ever, because nothing in Home Assistant retires them. This walks only *our*
+    entries for *this* config entry and disables the ones the current series does not provide.
+
+    Disabled, not deleted: the entity and its history stay, it just disappears from the UI, and a
+    firmware that starts reporting the field later would find its history still attached.
+    """
+    series = series_from_product_id(product_id)
+    if series != "ups":
+        return
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        key = entity.unique_id.split("_", 1)[-1]
+        if not unsupported_on_series(series, key) or entity.disabled_by is not None:
+            continue
+        registry.async_update_entity(
+            entity.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+        )
+        _LOGGER.info(
+            "OUPES: hid %s - the %s series does not report %s", entity.entity_id, series, key
+        )
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:

@@ -1,3 +1,21 @@
+## 1.4.39 - 2026-11-30
+
+* **A byte-swapped battery limit no longer makes the station charge on-peak.** On a G6 V2, dpid 66
+  ("Battery Limit - Discharge (Lower)") arrived as **167772160** - `0x0A000000`, which is 10 shifted
+  24 bits, the same byte-order fault already handled for the expansion-pack count. The TOU policy
+  compares the pack's SoC against that entity for its "at or below the hardware floor, charge
+  regardless of tariff" override, so `86 <= 167772160` was always true and the station charged
+  straight through the 17:58-21:02 peak at 95 %. Every `%` number entity now passes through
+  `sane_percent_limit()`, which recovers the top-byte form (167772160 -> 10) and refuses anything
+  that is not a plausible percentage instead of publishing it.
+* **Upgrades hide entities the model no longer reports, instead of leaving them `Unavailable`.**
+  1.4.37 stopped creating eleven fields on the UPS 1200/1800, but registry rows created by older
+  versions survive a reload and stay `Unavailable` for ever - Home Assistant never retires them.
+  Setup now disables our own orphaned rows for that series (`disabled_by: integration`), logging one
+  line per entity. Nothing is deleted: the entity and its history stay, they simply leave the UI, and
+  a firmware that starts reporting the field later finds the history still attached. Other series are
+  untouched.
+
 ## 1.4.38 - 2026-11-30
 
 * **Test-only fix for 1.4.37's CI.** `tests/test_ups_series_unsupported.py` imported the integration

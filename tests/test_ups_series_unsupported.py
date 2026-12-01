@@ -47,3 +47,17 @@ def test_the_known_absent_keys_are_listed():
                 "usb_output_switch", "dc_12v_output", "expansion_battery_count",
                 "grid_input_power", "solar_input_power", "total_input_power"):
         assert key in UPS_UNSUPPORTED_KEYS, key
+
+
+def test_upgrades_hide_the_old_rows_instead_of_deleting_them():
+    """Entities created by older versions must disappear from the UI, not from the registry."""
+    src = (ROOT / "__init__.py").read_text(encoding="utf-8")
+    assert "_async_hide_retired_entities(" in src
+    body = src[src.index("def _async_hide_retired_entities"):]
+    body = body[:body.index("\nasync def ", 1)]
+    assert "disabled_by=er.RegistryEntryDisabler.INTEGRATION" in body
+    assert "async_remove" not in body          # never deletes: history stays attached
+    assert "_LOGGER.info(" in body             # and it is never silent
+    # narrow: only the series and keys the filter already knows about
+    assert 'if series != "ups":' in body
+    assert "unsupported_on_series(series, key)" in body

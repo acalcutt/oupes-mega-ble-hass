@@ -1636,6 +1636,25 @@ def cold_start_rate_w(net_input_w):
     return round(float(net_input_w), 1)
 
 
+def sane_percent_limit(raw) -> int | None:
+    """Recover a 0-100 % limit that the firmware sent byte-swapped, or reject it.
+
+    Field evidence 2026-11-30: dpid 66 ("Battery Limit - Discharge (Lower)") arrived as
+    167772160 on a G6 V2 - that is 0x0A000000, i.e. 10 shifted 24 bits left, the same
+    byte-order fault seen on dpid 51. The Home Assistant policy compares the pack's SoC against
+    this entity to decide "charge no matter the tariff"; with 167772160 in place that comparison
+    is always true and the station charged straight through the 17:58-21:02 peak.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    if 0 <= raw <= 100:
+        return raw
+    # 0x0A000000-style: the value in the top byte, everything below it zero.
+    if raw > 0 and raw & 0xFFFFFF == 0 and (raw >> 24) <= 100:
+        return raw >> 24
+    return None
+
+
 def sane_expansion_count(raw) -> int | None:
     """Gate for dpid 51 (expansion pack count).
 
