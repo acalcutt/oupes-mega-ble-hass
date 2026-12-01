@@ -61,3 +61,14 @@ def test_upgrades_hide_the_old_rows_instead_of_deleting_them():
     # narrow: only the series and keys the filter already knows about
     assert 'if series != "ups":' in body
     assert "unsupported_on_series(series, key)" in body
+
+
+def test_catalog_covers_the_apk_product_ids():
+    """Every PID the Cleanergy app knows should name a model here, not fall through to "Power Station"."""
+    sys.path.insert(0, str(ROOT.parents[1]))
+    from custom_components.oupes_mega_ble.const import MODEL_CATALOG  # noqa: E402
+
+    for pid, name in (("95haDY", "D5 V2"), ("Zr1sys", "D5 V2 Pro"), ("uAsyax", "UPS 1200"),
+                      ("ZQMTK5", "UPS 800"), ("6DTHtk", "S1 V2"), ("xieIXN", "S3 V2"),
+                      ("mix0yI", "S2 V2 Lite"), ("TmkCKn", "HUB")):
+        assert MODEL_CATALOG.get(pid, (None,))[0] == name, pid
