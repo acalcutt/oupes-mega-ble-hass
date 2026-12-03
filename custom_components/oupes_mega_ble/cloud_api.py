@@ -198,6 +198,44 @@ async def async_fetch_device_info(
     )
 
 
+async def async_cloud_refresh_token(
+    hass: HomeAssistant,
+    token: str,
+) -> str | None:
+    """``GET /api/app/refresh/token`` - extend the current session instead of logging in again.
+
+    Why this matters: the account allows **one session per account**, so every fresh
+    `user/login` kicks the Cleanergy app out. Measured 2026-12-03 - the app logged the owner
+    out repeatedly while Home Assistant polled the cloud. The app itself uses exactly this
+    endpoint (`HttpModel.toRefreshToken`, `API_GET_REFRESH_TOKEN = "/api/app/refresh/token"`),
+    so refreshing keeps one session alive rather than replacing it.
+    """
+    if not token:
+        return None
+    session = async_get_clientsession(hass)
+    try:
+        async with session.get(
+            f"{API_BASE}/api/app/refresh/token",
+            params={**_COMMON_PARAMS, "token": token},
+            headers=_COMMON_HEADERS,
+            timeout=_TIMEOUT,
+        ) as resp:
+            if resp.status != 200:
+                _LOGGER.debug("Cloud refresh returned HTTP %d", resp.status)
+                return None
+            body = await resp.json(content_type=None)
+            if body.get("ret") != 1:
+                _LOGGER.debug("Cloud refresh refused: %s", body.get("desc"))
+                return None
+            info = body.get("info")
+            if isinstance(info, dict):
+                return info.get("token") or None
+            return info if isinstance(info, str) and info else None
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.debug("Cloud refresh request failed: %s", exc)
+        return None
+
+
 async def async_cloud_post(
     hass: HomeAssistant,
     path: str,
