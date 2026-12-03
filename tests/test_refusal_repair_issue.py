@@ -60,3 +60,16 @@ def test_note_refusal_sets_the_flag_only_for_the_refusal_frame():
     coord = _bare_coordinator()
     coord.note_refusal(bytes.fromhex("03 80 01 01 00") + bytes(15))
     assert coord.refusal_seen is False
+
+
+def test_ownership_starts_unknown_and_flips_on_the_stations_answer():
+    coord = _bare_coordinator()
+    coord.station_ownership = "unknown"
+
+    coord.note_refusal(bytes.fromhex("03 80 01 01 01") + bytes(15))
+    assert coord.station_ownership == "vendor_app_or_other"
+
+    # an accepted answer is what a successful poll parses, so that is what flips it back
+    coord.station_ownership = "home_assistant"
+    coord.note_refusal(bytes.fromhex("03 80 01 01 00") + bytes(15))
+    assert coord.station_ownership == "home_assistant"
