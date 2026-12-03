@@ -110,6 +110,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             update_interval=effective_interval,
         )
         self.address = address
+        # Attributes that have appeared at least once, and how many polls have succeeded. Used to
+        # retire entities for fields this firmware never sends (see AUTO_RETIRE_AFTER_POLLS).
+        self.seen_attrs: set[int] = set()
+        self.polls_seen = 0
         self.device_name = name
         self.product_id = product_id
         self.open_id = open_id
@@ -368,6 +372,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 self._record_soc(data)
                 self._record_energy(data)
                 self._count_soc_rejections(data)
+                self.note_seen_attributes(data)
                 return data
 
             _LOGGER.debug(
@@ -398,6 +403,26 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             f"Device {self.address} failed to provide data after "
             f"{MAX_ATTEMPTS} attempts"
         )
+
+    def note_seen_attributes(self, data: OUPESData | None) -> None:
+        """Record which attributes have ever carried a value, and count successful polls.
+
+        Feeds the auto-retire pass: an attribute-backed entity whose attribute never appears in
+        AUTO_RETIRE_AFTER_POLLS polls is for a field this firmware does not send, and gets retired
+        (disabled, not deleted) rather than showing `unknown` for ever. Only attributes that arrive
+        with a non-None value count - a placeholder 0 still counts as the field existing.
+        """
+        if not data:
+            return
+        self.polls_seen += 1
+        attrs = data.get("attrs") or {}
+        for key, value in attrs.items():
+            if value is not None:
+                self.seen_attrs.add(key)
+        for slot in (data.get("ext_batteries") or {}).values():
+            for key, value in (slot or {}).items():
+                if value is not None:
+                    self.seen_attrs.add(key)
 
     def queue_command(self, command: bytes) -> None:
         """Schedule a write command to be sent on the next BLE connection.
@@ -579,6 +604,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             self._record_energy(data)
             self._count_soc_rejections(data)
             self.last_successful_poll = datetime.now()
+            self.note_seen_attributes(data)
             c_last_push[0] = _time.monotonic()
             c_push_pending[0] = False
             self.async_set_updated_data(data)

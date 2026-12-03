@@ -236,6 +236,13 @@ _EXODUS_SETTINGS: frozenset[int] = frozenset({
 # They are not created on that series at all: an entity a model cannot report is noise, and asking
 # the user to enable it is worse. No UPS 1800 evidence yet - restrict here if it turns out to
 # differ.
+# How many successful polls an attribute-backed entity may go without its attribute ever appearing
+# before setup retires it (disabled, not deleted). At the 30 s default that is two hours - long
+# enough that a station which reports a field rarely still gets counted, short enough that a new
+# model looks clean the same morning it is added.
+AUTO_RETIRE_AFTER_POLLS = 240
+
+
 UPS_UNSUPPORTED_KEYS: frozenset[str] = frozenset({
     "ac_output",              # binary sensor + switch
     "dc_output",

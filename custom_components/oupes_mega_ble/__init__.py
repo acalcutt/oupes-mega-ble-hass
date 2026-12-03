@@ -40,6 +40,7 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .coordinator import OUPESMegaCoordinator
+from .retire import async_retire_silent_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -208,6 +209,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    # Retire entities for fields this firmware never sends (see retire.py). Runs on every coordinator
+    # update; it is a no-op until enough polls have happened and after that only touches rows whose
+    # attribute has still never appeared.
+    def _retire_check() -> None:
+        try:
+            async_retire_silent_entities(hass, entry, coordinator)
+        except Exception:  # noqa: BLE001 - never let bookkeeping break data flow
+            _LOGGER.debug("oupes_mega_ble: retire pass failed", exc_info=True)
+
+    entry.async_on_unload(coordinator.async_add_listener(_retire_check))
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     entry.async_on_unload(coordinator.stop_continuous_connection)
 
