@@ -114,6 +114,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # retire entities for fields this firmware never sends (see AUTO_RETIRE_AFTER_POLLS).
         self.seen_attrs: set[int] = set()
         self.polls_seen = 0
+        self.started_at = datetime.now()
         self.device_name = name
         self.product_id = product_id
         self.open_id = open_id

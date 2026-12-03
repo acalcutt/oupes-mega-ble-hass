@@ -129,9 +129,26 @@ async def async_setup_entry(
             return replace(desc, name=name, icon=icon)
         return desc
 
-    async_add_entities(
-        OUPESMegaBinarySensor(coordinator, _resolve(desc), entry)
-        for desc in BINARY_SENSOR_DESCRIPTIONS
-        # A field the series never sends is not created at all (UPS_UNSUPPORTED_KEYS).
-        if not unsupported_on_series(series, desc.key)
-    )
+    # Same rule as the sensors: a bitfield the station never sends produces no entity at all, rather
+    # than one that reads `unknown` for ever.
+    pending = {}
+    for desc in BINARY_SENSOR_DESCRIPTIONS:
+        if unsupported_on_series(series, desc.key):
+            continue
+        pending.setdefault(desc.attr, []).append(desc)
+
+    def _add_seen_attrs() -> None:
+        data = coordinator.data or {}
+        attrs = data.get("attrs") or {}
+        ready = [a for a in pending if attrs.get(a) is not None]
+        if not ready:
+            return
+        batch = []
+        for attr in ready:
+            for desc in pending.pop(attr):
+                batch.append(OUPESMegaBinarySensor(coordinator, _resolve(desc), entry))
+        if batch:
+            async_add_entities(batch)
+
+    _add_seen_attrs()
+    entry.async_on_unload(coordinator.async_add_listener(_add_seen_attrs))
