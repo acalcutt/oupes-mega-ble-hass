@@ -35,7 +35,11 @@ def timing_summary(tasks: list[dict]) -> dict:
     plausible spellings and never invents a value.
     """
     def _enabled(task: dict) -> bool | None:
-        for key in ("status", "enable", "enabled", "is_open", "open"):
+        # `display` is the switch the app actually toggles: `timing/display` with 1/0, called
+        # from UpsScheduledTaskFragment.onTaskSwitch. Measured 2026-12-03 - writing `status`
+        # via timing/set is accepted but never changes it, so `status` is a runtime field, not
+        # the on/off switch. Try `display` first and fall back.
+        for key in ("display", "enable", "enabled", "is_open", "open", "status"):
             if key in task:
                 value = task[key]
                 if isinstance(value, str) and value.isdigit():
