@@ -42,8 +42,15 @@ def test_malformed_timing_payloads_never_raise():
         assert parse_timing_list(bad) == []
 
 
+def test_display_is_the_switch_not_status():
+    """timing/display is the app's on/off; writing `status` via timing/set changes nothing."""
+    tasks = [{"display": 0, "status": 0}, {"display": 1, "status": 0}]
+    summary = timing_summary(tasks)
+    assert (summary["enabled"], summary["disabled"]) == (1, 1)
+
+
 def test_timing_summary_counts_enabled_flags_without_inventing_them():
-    tasks = [{"status": 1}, {"status": 0}, {"enable": True}, {"something": "else"}]
+    tasks = [{"display": 1}, {"display": 0}, {"enable": True}, {"something": "else"}]
     summary = timing_summary(tasks)
     assert summary["count"] == 4
     assert summary["enabled"] == 2
