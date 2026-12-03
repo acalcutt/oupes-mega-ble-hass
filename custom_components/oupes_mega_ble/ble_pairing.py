@@ -22,9 +22,14 @@ from bleak_retry_connector import establish_connection
 from homeassistant.components.bluetooth import async_ble_device_from_address
 from homeassistant.core import HomeAssistant
 
+from .claim_seq import build_claim_sequence
 from .protocol import WRITE_CHAR_UUID, NOTIFY_CHAR_UUID, _crc8, build_init_sequence
 
 _LOGGER = logging.getLogger(__name__)
+
+# APP_CLAIM_SEQUENCE - send the app's two packets (0x03 claim carrying the token, then 0x01 AUTH)
+# exactly as captured on 2026-12-02, instead of our own order (AUTH, polls, 0x03 burst).
+APP_CLAIM_SEQUENCE = False
 
 # Dummy MQTT token (30 chars, alphanumeric).  The device stores this for cloud
 # use; for BLE-only / HA-only setups it is irrelevant, but the claim packet
