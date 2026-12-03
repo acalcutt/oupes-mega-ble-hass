@@ -20,6 +20,9 @@ the key.
 """
 from __future__ import annotations
 
+import struct
+import time
+
 try:  # package import (Home Assistant loads this as part of the integration)
     from .protocol import OUPES_CMD_FIELD, _crc8, build_config_net_info
 except ImportError:  # the test suite imports the module directly, without the package
@@ -36,6 +39,10 @@ def _chunk(payload: bytes, prefix: int) -> list[bytes]:
         frames.append(bytes(frame))
     end = bytearray(20)
     end[0], end[1] = prefix, 0x89
+    # The app's terminator is not all zeros: it carries 0x5972 in bytes 17-18, identical in
+    # both terminators of the capture. Ours used zeros and still worked on an already-paired
+    # station, so this is fidelity rather than a known cause - pinned so it cannot drift.
+    end[17], end[18] = 0x59, 0x72
     end[19] = _crc8(bytes(end[:19]))
     frames.append(bytes(end))
     return frames
@@ -66,3 +73,109 @@ def build_claim_sequence(
     claim = _chunk(build_claim_payload(device_key, token, cmd), prefix=0x03)
     auth = build_config_net_info(device_key, user_id=user_id, cmd=cmd, prefix=0x01, ssid_fill=0x01)
     return claim + auth
+
+
+# ---------------------------------------------------------------------------
+# The complete app sequence, as captured (2026-12-02, claim-logged-in.pcap)
+#
+# Everything below is byte-for-byte what the app sent, in order. The earlier
+# builder got the payloads right but the *sequence* wrong, which is why a claim
+# that looked like it was sent was in fact never accepted:
+#
+#   31.724  TX  03 80 00 04 <ts LE> ...      hello, prefix 0x03
+#   32.024  TX  03 00 01 a8 ...              claim, 9 chunks
+#   32.054  TX  03 89                        terminator
+#   32.115  RX  03 80 01 01 00               <-- CLAIM ACCEPTED
+#   32.534  TX  01 80 00 04 <ts+1 LE> ...    hello, prefix 0x01
+#   32.535  TX  01 00 01 a8 ...              AUTH, 9 chunks (153 bytes, not 170)
+#   32.569  TX  01 89
+#   32.570  TX  01 80 02 01 01               poke
+#   32.571  TX  01 80 03 02 54 01            poke (the one the app finishes with)
+#   32.572  RX  03 80 01 01 00               <-- AUTH ACCEPTED
+#   32.594  TX  01 80 02 01 03
+#   33.1+   TX  01 80 02 01 78   (repeating)
+# ---------------------------------------------------------------------------
+
+# The app's AUTH during a claim is 153 bytes: header, SSID filler, pwd, bssid, key, and 39
+# zero bytes. The 170-byte form our own builder used (openId slot + cmd + cmd + zeros + user
+# id) is what a *normal* connection uses - it is accepted on an established pairing, but the
+# station does not accept it as the second half of a claim.
+AUTH_SHORT_TAIL = 39
+
+POKE_START = bytes.fromhex("0180020101000000000000000000000000000016")
+POKE_FINISH = bytes.fromhex("0180030254010000000000000000000000000076")
+POKE_AFTER = bytes.fromhex("018002010300000000000000000000000000007b")
+# First keepalive, sent ~20 ms after the third poke; the 0x78 variant repeats after it.
+POKE_KEEPALIVE_FIRST = bytes.fromhex("018002016300000000000000000000000000003a")
+POKE_KEEPALIVE = bytes.fromhex("0180020178000000000000000000000000000030")
+
+
+def ts_packet(prefix: int, ts: int | None = None) -> bytes:
+    """The app's hello: ``<prefix> 80 00 04`` + uint32 little-endian timestamp + crc8."""
+    stamp = int(time.time() if ts is None else ts)
+    p = bytearray(20)
+    p[0] = prefix
+    p[1] = 0x80
+    p[2] = 0x00
+    p[3] = 0x04
+    p[4:8] = struct.pack("<I", stamp)
+    p[19] = _crc8(bytes(p[:19]))
+    return bytes(p)
+
+
+def build_claim_auth(device_key: str, ssid_fill: int = 0x01) -> bytes:
+    """The 153-byte AUTH the app sends inside a claim (9 chunks worth)."""
+    key = device_key.strip().encode("ascii")[:10].ljust(10, bytes(1))
+    body = bytearray()
+    body += bytes([0x01, CLAIM_OPCODE])
+    body += bytes([ssid_fill]) * 32
+    body += bytes(64)                     # password
+    body += bytes(6)                      # bssid
+    body += key
+    body += bytes(AUTH_SHORT_TAIL)
+    return bytes(body)
+
+
+def build_app_claim_sequence(
+    device_key: str, user_id: int = 0, token: str = "", now: int | None = None
+) -> list[bytes]:
+    """The whole app claim, in order, as captured. *user_id* is unused here on purpose.
+
+    The claim packets carry no user id: the station learns the account from the token in
+    the openId slot. It is kept in the signature only so callers do not have to special-case
+    this function against build_claim_sequence().
+    """
+    stamp = int(time.time() if now is None else now)
+    frames: list[bytes] = []
+    frames.append(ts_packet(0x03, stamp))
+    frames.extend(_chunk(build_claim_payload(device_key, token), prefix=0x03))
+    frames.append(ts_packet(0x01, stamp + 1))
+    frames.extend(_chunk(build_claim_auth(device_key), prefix=0x01))
+    frames.extend([POKE_START, POKE_FINISH, POKE_AFTER, POKE_KEEPALIVE_FIRST])
+    return frames
+
+
+def build_app_claim_plan(
+    device_key: str, user_id: int = 0, token: str = "", now: int | None = None
+) -> list[tuple[int, bytes]]:
+    """The same frames as build_app_claim_sequence(), with the app's own pacing.
+
+    Each entry is (delay_after_this_frame_ms, frame), measured from the capture:
+    hello -> 300 ms -> claim chunks 1 ms apart -> 480 ms -> hello -> 1 ms -> AUTH
+    chunks -> 1 ms -> the three pokes. Anything faster or slower than this has not
+    been measured against the station, so it is not guessed at.
+    """
+    stamp = int(time.time() if now is None else now)
+    plan: list[tuple[int, bytes]] = []
+    plan.append((300, ts_packet(0x03, stamp)))
+    claim = _chunk(build_claim_payload(device_key, token), prefix=0x03)
+    for frame in claim:
+        plan.append((1, frame))
+    plan.append((480, ts_packet(0x01, stamp + 1)))
+    for frame in _chunk(build_claim_auth(device_key), prefix=0x01):
+        plan.append((1, frame))
+    plan.append((1, POKE_START))
+    plan.append((1, POKE_FINISH))
+    plan.append((1, POKE_AFTER))
+    plan.append((20, POKE_KEEPALIVE_FIRST))
+    return plan

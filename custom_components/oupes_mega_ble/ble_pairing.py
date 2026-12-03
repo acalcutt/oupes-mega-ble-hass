@@ -22,7 +22,7 @@ from bleak_retry_connector import establish_connection
 from homeassistant.components.bluetooth import async_ble_device_from_address
 from homeassistant.core import HomeAssistant
 
-from .claim_seq import build_claim_sequence
+from .claim_seq import POKE_KEEPALIVE, build_app_claim_plan
 from .protocol import WRITE_CHAR_UUID, NOTIFY_CHAR_UUID, _crc8, build_init_sequence
 
 _LOGGER = logging.getLogger(__name__)
@@ -238,24 +238,23 @@ async def _pairing_cycle(
             # openId slot, SSID slot filled 0x02) goes FIRST, then ~0.5 s later the plain 0x01
             # AUTH (SSID slot filled 0x01). No 0x03 polling between them - the capture has none.
             await report("Sending app claim sequence...")
-            seq = build_claim_sequence(
+            # The whole captured sequence, with the app's own pacing: hello, claim, hello,
+            # short AUTH, three pokes. See claim_seq.build_app_claim_plan for the timings
+            # and tests/test_claim_app_sequence_capture.py for the pinned bytes.
+            plan = build_app_claim_plan(
                 key, user_id=user_id, token=token or _DUMMY_TOKEN.decode("ascii")
             )
-            # claim_seq returns the claim chunks followed by the AUTH chunks; split them at the
-            # first 0x01-prefixed frame so the 0.5 s gap lands where the app puts it.
-            split = next((i for i, pkt in enumerate(seq) if pkt[0] == 0x01), len(seq))
-            for pkt in seq[:split]:
+            for delay_ms, pkt in plan:
                 await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
-                await asyncio.sleep(0.05)
-            await asyncio.sleep(0.5)
-            for pkt in seq[split:]:
-                await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
-                await asyncio.sleep(0.08)
+                await asyncio.sleep(delay_ms / 1000.0)
             await report("Claim sent, waiting for the station...")
-            for _ in range(60):
-                await asyncio.sleep(0.1)
+            # The app keeps poking while it waits; the station's answer in the capture came
+            # 1 ms after the second poke, so keep the same keepalive going while we listen.
+            for _ in range(30):
                 if claim_accepted or auth_configured or got_telemetry:
                     break
+                await client.write_gatt_char(WRITE_CHAR_UUID, POKE_KEEPALIVE, response=False)
+                await asyncio.sleep(0.2)
         else:
             # The legacy 7-step flow: AUTH, 0x03 poll, re-AUTH, poll, 10-packet claim, keepalive.
             # Kept unchanged so a released build still behaves exactly as before.
