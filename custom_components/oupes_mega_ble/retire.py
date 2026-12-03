@@ -22,9 +22,27 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .const import AUTO_RETIRE_AFTER_POLLS, DOMAIN
+from datetime import datetime
+
+from .const import (
+    AUTO_RETIRE_AFTER_POLLS,
+    AUTO_RETIRE_MAX_STALE_MINUTES,
+    AUTO_RETIRE_MIN_MINUTES,
+    DOMAIN,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# Fields whose absence is normal on some firmware and which must never be retired: the station omits
+# them when there is nothing to report (no AC connected, no sun, full battery) rather than zeroing.
+NEVER_RETIRE_KEYS: frozenset[str] = frozenset({
+    "grid_input_power",
+    "solar_input_power",
+    "total_input_power",
+    "remaining_runtime",
+    "runtime_estimate",
+})
 
 
 def _attr_backed_keys() -> dict[str, int]:
@@ -51,6 +69,13 @@ def async_retire_silent_entities(
     """Disable our own entities whose attribute has never been seen. Returns how many."""
     if coordinator.polls_seen < AUTO_RETIRE_AFTER_POLLS:
         return 0
+    started = getattr(coordinator, "started_at", None)
+    if started is None or (datetime.now() - started).total_seconds() < AUTO_RETIRE_MIN_MINUTES * 60:
+        return 0
+    last = getattr(coordinator, "last_successful_poll", None)
+    if last is None or (datetime.now() - last).total_seconds() > AUTO_RETIRE_MAX_STALE_MINUTES * 60:
+        # The station is not reporting right now; do not judge it on a partial view.
+        return 0
 
     registry = er.async_get(hass)
     keys = _attr_backed_keys()
@@ -61,6 +86,8 @@ def async_retire_silent_entities(
         if entity.disabled_by is not None:
             continue
         key = entity.unique_id.split("_", 1)[-1]
+        if key in NEVER_RETIRE_KEYS:
+            continue
         attr = keys.get(key)
         if attr is None or attr in seen:
             continue

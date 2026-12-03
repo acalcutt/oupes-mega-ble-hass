@@ -240,7 +240,14 @@ _EXODUS_SETTINGS: frozenset[int] = frozenset({
 # before setup retires it (disabled, not deleted). At the 30 s default that is two hours - long
 # enough that a station which reports a field rarely still gets counted, short enough that a new
 # model looks clean the same morning it is added.
-AUTO_RETIRE_AFTER_POLLS = 240
+# Two conditions, both required: at least this many successful polls AND at least
+# AUTO_RETIRE_MIN_MINUTES of uptime. The count alone is not a clock - with continuous connection the
+# bridge pushes about once a second, so 240 "polls" could be four minutes rather than two hours.
+AUTO_RETIRE_AFTER_POLLS = 20
+AUTO_RETIRE_MIN_MINUTES = 60
+# The device must still be reporting: retiring fields from a station that has been unreachable for
+# two hours would judge it on a partial view. This is the freshness gate, in minutes.
+AUTO_RETIRE_MAX_STALE_MINUTES = 10
 
 
 UPS_UNSUPPORTED_KEYS: frozenset[str] = frozenset({

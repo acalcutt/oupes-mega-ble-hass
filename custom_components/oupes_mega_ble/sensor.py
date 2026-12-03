@@ -1005,14 +1005,46 @@ async def async_setup_entry(
     wp_family = series == "guardian"
     if wp_family and str(entry.options.get(CONF_USER_ID) or "").strip():
         async_add_entities([OUPESPairingCodeSensor(coordinator, entry)])
-    async_add_entities(
-        OUPESMegaSensor(coordinator, _resolve(desc), entry)
-        for desc in SENSOR_DESCRIPTIONS
-        if (wp_family or desc.key not in _WP_ONLY_SENSOR_KEYS)
-        and (wp_family or desc.key not in _GUARDIAN_ONLY_SENSOR_KEYS)
+    # An attribute-backed sensor is created the first time its attribute actually carries a value,
+    # not at setup. A model whose firmware omits a field therefore never shows it at all, instead of
+    # showing `unknown` for ever (or, worse, showing it and hiding it an hour later).
+    def _wanted(desc) -> bool:
+        if not wp_family and desc.key in _WP_ONLY_SENSOR_KEYS:
+            return False
+        if not wp_family and desc.key in _GUARDIAN_ONLY_SENSOR_KEYS:
+            return False
         # A field the series never sends is not created at all (UPS_UNSUPPORTED_KEYS).
-        and not unsupported_on_series(series, desc.key)
-    )
+        return not unsupported_on_series(series, desc.key)
+
+    immediate = []
+    deferred: dict[int, list] = {}
+    for desc in SENSOR_DESCRIPTIONS:
+        if not _wanted(desc):
+            continue
+        attr = getattr(desc, "attr", None)
+        if attr is None:
+            immediate.append(OUPESMegaSensor(coordinator, _resolve(desc), entry))
+        else:
+            deferred.setdefault(attr, []).append(desc)
+    async_add_entities(immediate)
+
+    pending: dict[int, list] = dict(deferred)
+
+    def _add_seen_attrs() -> None:
+        data = coordinator.data or {}
+        attrs = data.get("attrs") or {}
+        ready = [a for a in pending if attrs.get(a) is not None]
+        if not ready:
+            return
+        batch = []
+        for attr in ready:
+            for desc in pending.pop(attr):
+                batch.append(OUPESMegaSensor(coordinator, _resolve(desc), entry))
+        if batch:
+            async_add_entities(batch)
+
+    _add_seen_attrs()
+    entry.async_on_unload(coordinator.async_add_listener(_add_seen_attrs))
 
     # Ext-battery entities are created on-demand the first time each slot
     # number appears in coordinator data.  This way only batteries that are

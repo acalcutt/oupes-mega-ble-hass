@@ -17,9 +17,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "oupe
 SRC = (ROOT / "retire.py").read_text(encoding="utf-8")
 
 
-def test_threshold_comes_from_const_and_is_hours_not_minutes():
+def test_thresholds_are_short_but_not_instant():
     const = (ROOT / "const.py").read_text(encoding="utf-8")
-    assert "AUTO_RETIRE_AFTER_POLLS = 240" in const
+    assert "AUTO_RETIRE_AFTER_POLLS = 20" in const
+    assert "AUTO_RETIRE_MIN_MINUTES = 60" in const
+    assert "AUTO_RETIRE_MAX_STALE_MINUTES = 10" in const
     assert "AUTO_RETIRE_AFTER_POLLS" in SRC
 
 
@@ -35,6 +37,14 @@ def test_only_attribute_backed_descriptions_are_candidates():
 def test_it_never_touches_entities_the_user_enabled():
     assert "if entity.disabled_by is not None:" in SRC
     assert "continue" in SRC
+
+
+def test_conditional_fields_are_never_retired():
+    """Grid/solar/total input and runtime are omitted rather than zeroed when inactive."""
+    for key in ("grid_input_power", "solar_input_power", "total_input_power",
+                "remaining_runtime", "runtime_estimate"):
+        assert key in SRC, key
+    assert "NEVER_RETIRE_KEYS" in SRC
 
 
 def test_it_waits_for_the_threshold():
