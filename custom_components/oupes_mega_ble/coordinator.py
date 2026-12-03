@@ -23,6 +23,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .cloud_api import (
     async_cloud_login_info,
+    async_cloud_refresh_token,
     async_fetch_bound_devices,
     async_fetch_firmware_status,
     async_fetch_timing_list,
@@ -177,6 +178,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self.cloud_tasks: list[dict] = []
         self.cloud_tasks_seen: bool = False
         self.cloud_last_sync: datetime | None = None
+        # One session per account: reuse and refresh this instead of logging in each time,
+        # otherwise every refresh logs the owner out of the Cleanergy app.
+        self._cloud_token: str | None = None
         self.entry_id = entry_id
         self.entry = entry
         self._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
@@ -479,8 +483,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         if not email or not password:
             return
         try:
-            info = await async_cloud_login_info(self.hass, email, password)
-            token = (info or {}).get("token")
+            token = None
+            if self._cloud_token:
+                token = await async_cloud_refresh_token(self.hass, self._cloud_token)
+            if not token:
+                info = await async_cloud_login_info(self.hass, email, password)
+                token = (info or {}).get("token")
+            self._cloud_token = token
             if not token:
                 _LOGGER.debug("Cloud refresh: login failed for %s", self.address)
                 return
