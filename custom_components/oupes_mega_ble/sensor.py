@@ -1022,6 +1022,10 @@ async def async_setup_entry(
     def _add_new_slots() -> None:
         if not coordinator.data:
             return
+        if series == "ups":
+            # UPS 1200/1800 have no expansion port at all: per-slot entities would be six dead
+            # `unavailable` rows (issue #7 follow-up, 2026-12-02).
+            return
         new_slots = set(coordinator.data["ext_batteries"].keys()) - seen_slots
         if not new_slots:
             return
