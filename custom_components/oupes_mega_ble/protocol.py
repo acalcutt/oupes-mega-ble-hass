@@ -369,6 +369,7 @@ def build_config_net_info(
     bssid: str = "",
     cmd: int = OUPES_CMD_FIELD,
     prefix: int = 0x01,
+    ssid_fill: int = 0x01,
 ) -> list[bytes]:
     """Build the app's config-net-info (AUTH) frame sequence.
 
@@ -379,7 +380,7 @@ def build_config_net_info(
     key = device_key.strip()
     if not key:
         return []
-    ssid_f = b"\x01" * 32 if not ssid else _field(ssid, 32)
+    ssid_f = bytes([ssid_fill]) * 32 if not ssid else _field(ssid, 32)
     cmd_b = bytes([(cmd >> 24) & 0xFF, (cmd >> 16) & 0xFF, (cmd >> 8) & 0xFF, cmd & 0xFF])
     body = bytearray()
     body += bytes([OUPES_LEN_BYTE])
