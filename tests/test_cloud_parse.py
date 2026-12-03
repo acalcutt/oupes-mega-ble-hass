@@ -3,6 +3,16 @@
 Measured 2026-12-03 against api.upspowerstation.top with our own account; the literals below are
 redacted only where they would name our station's identifiers.
 """
+import pathlib
+import sys
+
+# Standalone-safe: CI runs every test file directly (`python tests/test_x.py`), where there is no
+# pytest and therefore no conftest. Import it explicitly so the HA stubs and the repo root are
+# installed in both modes - otherwise these tests pass under pytest and fail in the runner step.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import conftest  # noqa: E402,F401
+
 import json
 
 from custom_components.oupes_mega_ble.cloud_parse import (

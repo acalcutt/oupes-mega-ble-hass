@@ -5,6 +5,16 @@ issue registry is stubbed and the coordinator is built with `object.__new__`. Wh
 verified is the call we make: the right domain, entry-scoped issue id, translation key
 with the station name, non-fixable, ERROR severity - and that a successful poll deletes it.
 """
+import pathlib
+import sys
+
+# Standalone-safe: CI runs every test file directly (`python tests/test_x.py`), where there is no
+# pytest and therefore no conftest. Import it explicitly so the HA stubs and the repo root are
+# installed in both modes - otherwise these tests pass under pytest and fail in the runner step.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import conftest  # noqa: E402,F401
+
 from custom_components.oupes_mega_ble import coordinator as C
 
 

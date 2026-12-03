@@ -4,6 +4,16 @@ Measured 2026-12-03: a Guardian 6000 V2 holding a pair it did not get from this 
 answered every AUTH with ``03 80 01 01 01`` and dropped the link. That went unnoticed
 because nothing in the integration looked for it.
 """
+import pathlib
+import sys
+
+# Standalone-safe: CI runs every test file directly (`python tests/test_x.py`), where there is no
+# pytest and therefore no conftest. Import it explicitly so the HA stubs and the repo root are
+# installed in both modes - otherwise these tests pass under pytest and fail in the runner step.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import conftest  # noqa: E402,F401
+
 import pytest
 
 from custom_components.oupes_mega_ble.coordinator import is_refusal
