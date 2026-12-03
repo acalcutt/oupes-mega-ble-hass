@@ -1,3 +1,20 @@
+## 1.4.41 - 2026-12-02
+
+* **Entities for fields the firmware never sends are no longer created at all.** A new model used to
+  show `unknown` for every register its firmware omits - the UPS 1200 report (issue #7) is the
+  example: eleven entities that could never report. Attribute-backed sensors and binary sensors are
+  now created the first time their attribute actually carries a value, so a model only ever shows what
+  it sends. This replaces per-model knowledge with one rule that works for hardware we have never
+  seen. Existing cards stay as they are; a field that reports appears within the first poll.
+* **Retired rows from older versions get cleaned up**, conservatively: an entity created by a previous
+  version whose attribute has not appeared in 20 polls *and* 60 minutes of uptime is disabled (hidden,
+  history kept, reversible) - but only if the station is still reporting (a successful poll within
+  10 minutes), so a station that has been unreachable is never judged on a partial view. Fields that
+  firmware omits rather than zeroes - grid, solar and total input, remaining runtime - are on a
+  never-retire list. Every retirement is logged by name.
+* **UPS 1200 / UPS 1800 create no expansion-battery entities.** Those models have no expansion port,
+  so the per-slot sensors were six permanent `unavailable` rows (#7 follow-up).
+
 ## 1.4.40 - 2026-11-30
 
 * **A "Report a problem" button that fills in the issue for you.** Pressing it composes a GitHub
