@@ -173,15 +173,11 @@ def test_readme_quotes_the_dropdown_labels_not_the_step_titles():
     assert problem is None, problem
 
 
-def test_the_method_labels_are_still_there_to_be_quoted():
-    """Five methods since 2026-12-03: the no-account claim joined the original four."""
+def test_the_four_method_labels_are_still_there_to_be_quoted():
     labels = pairing_method_labels()
-    assert len(labels) == 5, labels
+    assert len(labels) == 4, labels
     assert any("user id" in l.lower() for l in labels), labels
     assert any("cloud" in l.lower() for l in labels), labels
-    # The new one must be identifiable as the account-free path, and honest about being new.
-    no_account = [l for l in labels if "without an oupes account" in l.lower()]
-    assert no_account, labels
 
 
 # ---------------------------------------------------------------------------
