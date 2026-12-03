@@ -127,7 +127,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         stale_timeout_minutes=stale_timeout,
         debug_attrs=debug_attrs,
         debug_raw=debug_raw,
-        runtime_max_minutes=runtime_max,
+        runtime_max_minutes=runtime_max,        entry_id=entry.entry_id,
     )
 
     # Perform the first refresh, but HARD-CAPPED. The coordinator retries

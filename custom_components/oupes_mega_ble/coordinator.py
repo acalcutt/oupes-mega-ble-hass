@@ -17,6 +17,7 @@ from bleak_retry_connector import establish_connection
 
 from homeassistant.components.bluetooth import async_ble_device_from_address
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -70,6 +71,24 @@ _SAMPLE_MEMORY: dict[str, tuple[deque, deque]] = {}
 # and is discarded rather than trusted.
 
 
+def is_refusal(pkt: bytes) -> bool:
+    """True if *pkt* is the station's refusal frame (`01/03 80 01 01 01`).
+
+    Measured 2026-12-03 on a Guardian 6000 V2: a station holding a pair it did not
+    receive from this entry answers the AUTH with this frame and drops the link
+    2.0-2.7 s after connecting. Nothing else produces it, and it used to surface as
+    nothing but 62 unavailable entities.
+    """
+    return (
+        len(pkt) >= 5
+        and pkt[0] in (0x01, 0x03)
+        and pkt[1] == 0x80
+        and pkt[2] == 0x01
+        and pkt[3] == 0x01
+        and pkt[4] == 0x01
+    )
+
+
 class OUPESMegaCoordinator(DataUpdateCoordinator):
     """Polls one OUPES Mega device via BLE on a fixed interval.
 
@@ -101,6 +120,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         debug_attrs: bool = False,
         debug_raw: bool = False,
         runtime_max_minutes: int = ATTR78_RUNTIME_MAX,
+        entry_id: str = "",
     ) -> None:
         effective_interval = timedelta(seconds=poll_interval_seconds)
         super().__init__(
@@ -128,6 +148,14 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # split it has no evidence for.
         self.packed_certain = product_uses_packed_power(product_id)
         self.last_successful_poll: datetime | None = None
+        # Set when the station answers an AUTH with its refusal frame (03 80 01 01 01).
+        # Measured 2026-12-03: a station holding a pair it did not get from this entry
+        # refuses every single poll, the link drops in 2.0-2.7s, and every entity goes
+        # unavailable with nothing in the UI saying why. That silent shape cost a whole
+        # evening, so it now raises a repair issue instead.
+        self.refusal_seen = False
+        self.entry_id = entry_id
+        self._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
         self.stale_timeout = timedelta(minutes=stale_timeout_minutes)
         self._pending_command: bytes | None = None
         self._init_sequence = build_init_sequence(
@@ -370,6 +398,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
                     continue  # retry rather than immediately failing
                 self.last_successful_poll = datetime.now()
+                self.refusal_seen = False
+                self._clear_refusal_issue()
                 self._record_soc(data)
                 self._record_energy(data)
                 self._count_soc_rejections(data)
@@ -400,9 +430,41 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     self.user_id if self.user_id else "not set",
                 )
 
+        if self.refusal_seen:
+            self._raise_refusal_issue()
         raise last_exc or UpdateFailed(
             f"Device {self.address} failed to provide data after "
             f"{MAX_ATTEMPTS} attempts"
+        )
+
+    def note_refusal(self, raw: bytes) -> None:
+        """Record the station's refusal frame, if that is what this packet is.
+
+        `03 80 01 01 01` / `01 80 01 01 01` is the station saying it does not
+        recognise the (user id, key) pair it was sent. Nothing else produces it.
+        """
+        if len(raw) >= 5 and raw[0] in (0x01, 0x03) and raw[1] == 0x80 and raw[2] == 0x01 \
+                and raw[3] == 0x01 and raw[4] == 0x01:
+            self.refusal_seen = True
+
+    def _clear_refusal_issue(self) -> None:
+        """Drop the repair issue once a poll actually succeeds."""
+        if self._refusal_issue:
+            ir.async_delete_issue(self.hass, DOMAIN, self._refusal_issue)
+
+    def _raise_refusal_issue(self) -> None:
+        """Make a rejected pairing visible in the UI instead of silently unavailable."""
+        if not self._refusal_issue:
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._refusal_issue,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="station_refuses_key",
+            translation_placeholders={"name": self.device_name or self.address},
+            data={"entry_id": self.entry_id},
         )
 
     def note_seen_attributes(self, data: OUPESData | None) -> None:
@@ -687,6 +749,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         def notification_handler(_sender: int, raw: bytearray) -> None:
             if len(raw) < 2:
                 return
+            self.note_refusal(bytes(raw))
             pkt_sn = raw[1]
             pkt_index = pkt_sn & 0x7F
             is_last = bool(pkt_sn & 0x80)
@@ -940,6 +1003,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         def notification_handler(_sender: int, raw: bytearray) -> None:
             if len(raw) < 2:
                 return
+            self.note_refusal(bytes(raw))
             pkt_sn = raw[1]
             pkt_index = pkt_sn & 0x7F
             is_last = bool(pkt_sn & 0x80)
