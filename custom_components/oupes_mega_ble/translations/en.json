@@ -72,7 +72,7 @@
       },
       "create_key": {
         "title": "Create New Device Key",
-        "description": "This will pair **{name}** ({address}) with a new device key over Bluetooth.\n\n**Before clicking Submit:**\n1. Press and hold the **IoT button** on the device for **5 seconds**\n2. Wait until the indicator light **flashes rapidly** (factory reset complete)\n3. The IoT module (Wi-Fi/BLE) will turn off — **press the IoT button once to turn it back on**\n4. The device is now in pairing mode\n\n\n**One more thing before Submit:** close the Cleanergy app and switch the phone's Bluetooth off. The station serves a single Bluetooth client, so an app still holding it fails this step in a way that looks like a broken integration. And once pairing succeeds the app stops reporting this station until you re-add it - Home Assistant has just written a different key over the one the app stored.\nA random key has been generated below. You can change it or leave the default. Pairing takes about 20 seconds.\n\n**WiFi credentials:** these are only used to hand your network to the device so the **vendor app and cloud** can reach it. Home Assistant talks to the device over Bluetooth either way, so leaving both fields blank is the normal choice - and Guardian / D5 V2 devices do not accept them at all.{account_warning}",
+        "description": "This will pair **{name}** ({address}) with a new device key over Bluetooth.\n\n**Before clicking Submit:**\n1. Press and hold the **IoT button** on the device for **5 seconds**\n2. Wait until the indicator light **flashes rapidly** (factory reset complete)\n3. The IoT module (Wi-Fi/BLE) will turn off — **press the IoT button once to turn it back on**\n4. The device is now in pairing mode\n\n\n**One more thing before Submit:** close the Cleanergy app and switch the phone's Bluetooth off. The station serves a single Bluetooth client, so an app still holding it fails this step in a way that looks like a broken integration. And once pairing succeeds the app stops reporting this station until you re-add it - Home Assistant has just written a different key over the one the app stored.\nA random key has been generated below. You can change it or leave the default. Pairing takes about 20 seconds.\n\n**WiFi credentials:** these are only used to hand your network to the device so the **vendor app and cloud** can reach it. Home Assistant talks to the device over Bluetooth either way, so leaving both fields blank is the normal choice - and Guardian / D5 V2 devices do not accept them at all.",
         "data": {
           "device_key": "Device Key (10 hex characters)",
           "wifi_ssid": "WiFi Network Name (SSID)",
@@ -205,20 +205,6 @@
           "confirm_local_claim": "This station is factory-reset, and I accept that the official app will no longer control it",
           "go_back": "Go back"
         }
-      },
-      "link_account": {
-        "title": "Add to a Cleanergy account (optional)",
-        "description": "**This step is optional and nothing needs it.** Home Assistant is already working with **{name}** over Bluetooth.\n\nOnly choose this if you want the **Cleanergy app** (and vendor firmware updates) to see the station: it adds it to your OUPES account using the key Home Assistant just wrote, so the pairing is not changed.\n\nLeave the box unticked to skip. You can do it later from the app.",
-        "data": {
-          "add_to_account": "Add this station to my OUPES account",
-          "cloud_email": "Cleanergy account email",
-          "cloud_password": "Cleanergy account password"
-        },
-        "data_description": {
-          "add_to_account": "Unticked by default. Nothing in Home Assistant depends on this.",
-          "cloud_email": "Used once, for this request only - not stored by this step.",
-          "cloud_password": "Used once, for this request only - not stored by this step."
-        }
       }
     },
     "progress": {
@@ -245,9 +231,7 @@
       "pairing_connection_failed": "Could not connect to the device. Make sure no other app (e.g. Cleanergy) is connected and the device is in pairing mode.",
       "pairing_device_not_found": "Device not found via Bluetooth. Make sure the device is powered on, in range, and in pairing mode (hold IoT button 5 seconds until rapid flash).",
       "pairing_timeout": "Pairing did not complete. Try again — make sure the device is in pairing mode (hold IoT button 5 seconds until rapid flash). The device may need a moment after the reset before it accepts pairing.",
-      "wifi_unsupported_guardian": "Guardian / D5 V2 stations cannot be handed WiFi credentials over Bluetooth. The frame that carries your account identity and the frame that carries a network name are two different packets, and the station only accepts the identity one - so filling this in is what breaks the pairing. Leave it blank: Home Assistant talks Bluetooth, and the station does not need WiFi to work. If this appeared while reconfiguring, clear the network fields or tick *Re-run BLE pairing*.",
-      "link_account_credentials_required": "Enter both the account email and password, or untick the box to skip this step.",
-      "link_account_refused": "The Cleanergy account refused to add this station. Nothing has changed on the station or in Home Assistant - you can skip this step and add it in the app later."
+      "wifi_unsupported_guardian": "Guardian / D5 V2 stations cannot be handed WiFi credentials over Bluetooth. The frame that carries your account identity and the frame that carries a network name are two different packets, and the station only accepts the identity one - so filling this in is what breaks the pairing. Leave it blank: Home Assistant talks Bluetooth, and the station does not need WiFi to work. If this appeared while reconfiguring, clear the network fields or tick *Re-run BLE pairing*."
     }
   },
   "issues": {

@@ -38,7 +38,6 @@ from homeassistant.helpers.selector import (
 
 from .ble_pairing import PairingResult, async_pair_device, async_provision_wifi
 from .cloud_api import (
-    async_cloud_bind_device,
     async_cloud_login_info,
     async_fetch_cloud_identity,
     async_fetch_device_key,
@@ -89,30 +88,6 @@ _LOGGER = logging.getLogger(__name__)
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
 
 KEY_METHOD_CREATE = "create_new_key"
-# Claim the station with a generated key and NO account identity. Untested on the WP family for
-# the "no account at all" case (every proven claim carried a real user id), which is exactly why
-# it is an explicit choice with its own wording rather than the default.
-KEY_METHOD_NOACCOUNT = "no_account"
-
-# Shown on the create-key form only when the account-free method was chosen. Measured facts
-# only: the no-identity claim is untested, the app needs the station on the account, and adding
-# it there was measured NOT to disturb Home Assistant (coexistence, 2026-12-03).
-_NO_ACCOUNT_WARNING = chr(10).join([
-    "",
-    "---",
-    "",
-    "**You chose to set this station up without an OUPES account.**",
-    "",
-    "* The claim carries **no account identity** (user_id 0). This exact case is **untested",
-    "on Guardian-class firmware** - every claim verified so far carried a real user id. If",
-    "the station refuses it, pairing reports a refusal and the station is left unchanged.",
-    "* The Cleanergy app only sees a station added to your account. Adding it there later is",
-    "fine: on 2026-12-03 the app was added back to an account while Home Assistant kept",
-    "reading the same station over Bluetooth, so the two can share it.",
-    "* You keep everything over Bluetooth: telemetry, charge limits, AC charging power,",
-    "outputs, night mode. Firmware updates still come from the vendor app.",
-])
-
 KEY_METHOD_EXISTING = "existing_key"
 KEY_METHOD_CLOUD = "cloud_login"
 KEY_METHOD_LOCAL = "local_claim"
@@ -338,12 +313,6 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._pairing_key: str | None = None
         self._pairing_task: asyncio.Task | None = None
         self._pairing_error: str | None = None
-        # Set by the "no OUPES account" method: claim with a generated key and skip the
-        # identity step. Untested for the no-account case, so it is opt-in, never default.
-        self._no_account: bool = False
-        # Outcome of the optional 'add to the Cleanergy account' step, shown on the
-        # next form. Never blocks setup.
-        self._link_result: str | None = None
         # Where a failed pairing hands the user back. Hard-coding create_key made a
         # failure from any other method appear on a form with a different title and
         # instructions that did not describe what had just been attempted.
@@ -465,9 +434,6 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             method = user_input["key_method"]
             if method == KEY_METHOD_CREATE:
                 return await self.async_step_create_key()
-            if method == KEY_METHOD_NOACCOUNT:
-                self._no_account = True
-                return await self.async_step_create_key()
             if method == KEY_METHOD_EXISTING:
                 return await self.async_step_existing_key()
             if method == KEY_METHOD_CLOUD:
@@ -499,9 +465,6 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             KEY_METHOD_CLOUD: "Fetch key from Cleanergy cloud account",
             KEY_METHOD_EXISTING: "Enter an existing device key",
             KEY_METHOD_CREATE: "Create a new device key (requires factory reset)",
-            KEY_METHOD_NOACCOUNT: (
-                "Set up without an OUPES account (new key, no account identity)"
-            ),
         }
 
         return self.async_show_form(
@@ -559,11 +522,6 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors["wifi_ssid"] = "wifi_unsupported_guardian"
 
             if not errors:
-                if self._no_account:
-                    # Skip the identity step entirely: the claim frame carries no account
-                    # identity anyway, and the AUTH that follows will carry user_id 0. If the
-                    # station refuses that, pairing reports REFUSED instead of a mystery timeout.
-                    return await self.async_step_pairing()
                 return await self._maybe_identity("pairing")
 
         suggested_key = self._pairing_key or _generate_device_key()
@@ -582,9 +540,6 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "name": self._name,
                 "address": self._address,
-                # Only the account-free method gets the extra paragraph; the other three keep
-                # exactly the text they had.
-                "account_warning": _NO_ACCOUNT_WARNING if self._no_account else "",
             },
             errors=errors,
         )
@@ -712,69 +667,8 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_pairing_complete(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Pairing succeeded - offer the optional account link, then connection settings."""
-        if self._no_account:
-            return await self.async_step_link_account()
+        """Pairing succeeded - proceed to connection settings."""
         return await self.async_step_connection_settings()
-
-    async def async_step_link_account(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """OPTIONAL: add the station just claimed to a Cleanergy account.
-
-        Nothing about Home Assistant needs this. It exists because the vendor app only shows a
-        station that is on an account, and firmware updates come from that app. Adding it here
-        uses ``/api/app/device/bind`` with the key Home Assistant already wrote, so the pairing is
-        not disturbed - which is the whole reason it is offered *after* a successful claim rather
-        than before it.
-
-        Declining is the default and costs nothing. Untested as of 2026-12-03: a refusal is
-        reported and setup continues.
-        """
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            if not user_input.get("add_to_account"):
-                self._link_result = "declined"
-                return await self.async_step_connection_settings()
-            email = str(user_input.get("cloud_email", "") or "").strip()
-            password = str(user_input.get("cloud_password", "") or "").strip()
-            if not email or not password:
-                errors["base"] = "link_account_credentials_required"
-            else:
-                info = await async_cloud_login_info(self.hass, email, password)
-                token = (info or {}).get("token")
-                linked = False
-                if token:
-                    linked = await async_cloud_bind_device(
-                        self.hass,
-                        token,
-                        device_id=self._device_id or "",
-                        device_key=self._pairing_key or "",
-                        product_id=self._product_id or "",
-                        mac_address=self._address or "",
-                        name=self._name or "OUPES Power Station",
-                    )
-                self._link_result = "linked" if linked else "refused"
-                if linked:
-                    return await self.async_step_connection_settings()
-                errors["base"] = "link_account_refused"
-
-        return self.async_show_form(
-            step_id="link_account",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional("add_to_account", default=False): bool,
-                    vol.Optional("cloud_email", default=""): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.EMAIL)
-                    ),
-                    vol.Optional("cloud_password", default=""): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
-                }
-            ),
-            errors=errors,
-            description_placeholders={"name": self._name, "address": self._address},
-        )
 
     # -- Method A2: User ID, key derived from it ---------------------
 

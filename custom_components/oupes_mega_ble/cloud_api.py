@@ -198,57 +198,6 @@ async def async_fetch_device_info(
     )
 
 
-async def async_cloud_bind_device(
-    hass: HomeAssistant,
-    token: str,
-    *,
-    device_id: str,
-    device_key: str,
-    product_id: str,
-    mac_address: str,
-    name: str,
-    firmware_version: str = "1.2.0",
-) -> bool:
-    """``POST /api/app/device/bind`` - add a station to the account, taking the key as a parameter.
-
-    This is what the app calls when it adds a station to an account, and because the key travels
-    as a field, Home Assistant can add a station it claimed itself *without* re-keying it.
-    Untested on our unit as of 2026-12-03; the caller must treat a False return as "not linked"
-    and continue, never as a setup failure.
-    """
-    if not token or not device_id or not device_key:
-        return False
-    session = async_get_clientsession(hass)
-    payload = {
-        **_COMMON_PARAMS,
-        "token": token,
-        "device_id": device_id,
-        "device_key": device_key,
-        "device_product_id": product_id,
-        "firmware_version": firmware_version,
-        "mac_address": mac_address,
-        "name": name,
-    }
-    try:
-        async with session.post(
-            f"{API_BASE}/api/app/device/bind",
-            json=payload,
-            headers=_COMMON_HEADERS,
-            timeout=_TIMEOUT,
-        ) as resp:
-            if resp.status != 200:
-                _LOGGER.debug("Cloud bind returned HTTP %d", resp.status)
-                return False
-            body = await resp.json(content_type=None)
-            if body.get("ret") != 1:
-                _LOGGER.debug("Cloud bind refused: %s", body.get("desc"))
-                return False
-            return True
-    except Exception as exc:  # noqa: BLE001
-        _LOGGER.debug("Cloud bind request failed: %s", exc)
-        return False
-
-
 async def async_cloud_refresh_token(
     hass: HomeAssistant,
     token: str,
