@@ -53,6 +53,8 @@ from .cloud_api import async_cloud_login, async_fetch_device_key
 from .const import (
     ATTR78_RUNTIME_MAX,
     CONF_ADDRESS,
+    CONF_CLOUD_EMAIL,
+    CONF_CLOUD_PASSWORD,
     CONF_CODE_SAVED,
     CONF_CONTINUOUS,
     CONF_DEBUG_ATTRS,
@@ -65,6 +67,7 @@ from .const import (
     CONF_OPEN_ID,
     CONF_POLL_INTERVAL,
     CONF_PRODUCT_ID,
+    CONF_REMEMBER_CLOUD,
     CONF_RUNTIME_MAX,
     CONF_STALE_TIMEOUT,
     CONF_USER_ID,
@@ -1459,6 +1462,18 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                 )
                 opts[CONF_DEBUG_ATTRS] = bool(user_input.get(CONF_DEBUG_ATTRS, False))
                 opts[CONF_DEBUG_RAW] = bool(user_input.get(CONF_DEBUG_RAW, False))
+                # Cloud login is stored only when the owner opts in, and only when both
+                # halves were actually typed this time - an empty submit keeps whatever is
+                # already there instead of wiping it by accident.
+                opts[CONF_REMEMBER_CLOUD] = bool(user_input.get(CONF_REMEMBER_CLOUD, False))
+                if opts[CONF_REMEMBER_CLOUD]:
+                    if fetch_mail:
+                        opts[CONF_CLOUD_EMAIL] = fetch_mail
+                    if fetch_passwd:
+                        opts[CONF_CLOUD_PASSWORD] = fetch_passwd
+                else:
+                    opts.pop(CONF_CLOUD_EMAIL, None)
+                    opts.pop(CONF_CLOUD_PASSWORD, None)
                 return self.async_create_entry(title="", data=opts)
 
         return self.async_show_form(
@@ -1527,6 +1542,10 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                     vol.Optional("cloud_password", default=""): TextSelector(
                         TextSelectorConfig(type=TextSelectorType.PASSWORD)
                     ),
+                    vol.Required(
+                        CONF_REMEMBER_CLOUD,
+                        default=self._entry.options.get(CONF_REMEMBER_CLOUD, False),
+                    ): bool,
                 }
             ),
             errors=errors,

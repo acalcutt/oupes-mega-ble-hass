@@ -52,6 +52,12 @@ def _install_ha_stubs() -> None:
             return _Anything()
 
     _stub("bleak_retry_connector", establish_connection=lambda *a, **k: None)
+    # coordinator.py imports cloud_api.py at module level (read-only cloud mirror,
+    # 2026-12-03), and that imports aiohttp plus HA's shared session helper. Neither is
+    # installed in this test venv, so both are stubbed rather than skipped.
+    _stub("aiohttp", ClientTimeout=lambda *a, **k: None, ClientSession=object,
+          ClientError=Exception)
+    _stub("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda *a, **k: None)
     # bleak is NOT installed on CI runners (it is a transitive HA dep, and the
     # local dev box only has it via unrelated tooling). coordinator.py imports
     # BleakClient + BleakError at module level, so stub both. If a real bleak
@@ -84,7 +90,14 @@ def _install_ha_stubs() -> None:
         CoordinatorEntity=_anything_cls('CoordinatorEntity'),
         UpdateFailed=Exception,
     )
-    _stub("homeassistant.helpers.event", async_call_later=lambda *a, **k: None)
+    # async_track_time_interval arrived with the read-only cloud mirror (2026-12-03):
+    # __init__.py schedules the 30-minute cloud refresh with it, so the stub must carry it
+    # or every test that imports the package fails at import time.
+    _stub(
+        "homeassistant.helpers.event",
+        async_call_later=lambda *a, **k: None,
+        async_track_time_interval=lambda *a, **k: (lambda: None),
+    )
     # Repairs plumbing (added with the save-pairing-code work, 2026-11-29):
     # __init__.py imports issue_registry at module level, so without these stubs
     # every test that touches the package fails at import.

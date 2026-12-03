@@ -21,8 +21,18 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .cloud_api import (
+    async_cloud_login_info,
+    async_fetch_bound_devices,
+    async_fetch_firmware_status,
+    async_fetch_timing_list,
+)
+from .cloud_parse import ota_is_newer, parse_ota_manifest, parse_timing_list, timing_summary
 from .const import (
     ATTR78_RUNTIME_MAX,
+    CONF_CLOUD_EMAIL,
+    CONF_CLOUD_PASSWORD,
+    CONF_REMEMBER_CLOUD,
     DOMAIN,
     LIVE_PUSH_MIN_INTERVAL,
     MAX_ATTEMPTS,
@@ -121,6 +131,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         debug_raw: bool = False,
         runtime_max_minutes: int = ATTR78_RUNTIME_MAX,
         entry_id: str = "",
+        entry=None,
     ) -> None:
         effective_interval = timedelta(seconds=poll_interval_seconds)
         super().__init__(
@@ -158,7 +169,16 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # "vendor_app_or_other" when it answers 03 80 01 01 01, "unknown" before either.
         # Read-only: this is derived from the station's own answers, never written to it.
         self.station_ownership: str = "unknown"
+        # Read-only cloud mirror: filled only when the owner opted in to storing the
+        # account login. Nothing here is written back to the cloud or the station.
+        self.cloud_firmware_version: str | None = None
+        self.cloud_update_available: bool | None = None
+        self.cloud_firmware_targets: list[dict] = []
+        self.cloud_tasks: list[dict] = []
+        self.cloud_tasks_seen: bool = False
+        self.cloud_last_sync: datetime | None = None
         self.entry_id = entry_id
+        self.entry = entry
         self._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
         self.stale_timeout = timedelta(minutes=stale_timeout_minutes)
         self._pending_command: bytes | None = None
@@ -440,6 +460,72 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             f"Device {self.address} failed to provide data after "
             f"{MAX_ATTEMPTS} attempts"
         )
+
+    async def async_refresh_cloud(self) -> None:
+        """Refresh the read-only cloud mirror: firmware status and scheduled tasks.
+
+        Off unless the owner turned on `remember_cloud_login`. Every call here is a read:
+        login, device list, timing list, OTA version check. Nothing is written to the
+        account and nothing is installed.
+
+        Why it exists: scheduled tasks are cloud objects, not station registers
+        (`/api/app/timing/*`), so this is the only way Home Assistant can see them at all.
+        """
+        options = self.entry.options if self.entry is not None else {}
+        if not options.get(CONF_REMEMBER_CLOUD):
+            return
+        email = options.get(CONF_CLOUD_EMAIL)
+        password = options.get(CONF_CLOUD_PASSWORD)
+        if not email or not password:
+            return
+        try:
+            info = await async_cloud_login_info(self.hass, email, password)
+            token = (info or {}).get("token")
+            if not token:
+                _LOGGER.debug("Cloud refresh: login failed for %s", self.address)
+                return
+            result = await async_fetch_bound_devices(self.hass, token)
+            if result is None:
+                return
+            records, _account = result
+            record = {}
+            for candidate in records:
+                if str(candidate.get("mac_address", "")).upper() == self.address.upper():
+                    record = candidate
+                    break
+            if not record:
+                # The station is not bound to this account. That is a legitimate state
+                # (HA can own it while the vendor app does not), so leave the sensors
+                # saying "unknown" rather than inventing zeros.
+                _LOGGER.debug("Cloud refresh: %s not bound to the account", self.address)
+                return
+            self.cloud_firmware_version = record.get("firmware_version") or None
+            device_id = record.get("device_id")
+            product_id = record.get("device_product_id") or self.product_id
+            sku = record.get("sku")
+            tasks_info = await async_fetch_timing_list(self.hass, token, device_id)
+            if tasks_info is not None:
+                self.cloud_tasks = parse_timing_list(tasks_info)
+                self.cloud_tasks_seen = True
+            ota_info = await async_fetch_firmware_status(
+                self.hass, token, product_id, sku, self.cloud_firmware_version or ""
+            )
+            if ota_info is not None:
+                targets = parse_ota_manifest(ota_info)
+                if targets:
+                    self.cloud_firmware_targets = targets
+                    self.cloud_update_available = ota_is_newer(
+                        targets, self.cloud_firmware_version
+                    )
+            self.cloud_last_sync = datetime.now()
+        except Exception as exc:  # noqa: BLE001 - a cloud failure must never touch BLE
+            _LOGGER.debug("Cloud refresh failed for %s: %s", self.address, exc)
+
+    @property
+    def cloud_tasks_summary(self) -> dict:
+        """Counts of the mirrored task list, for the sensor's attributes."""
+        return timing_summary(self.cloud_tasks)
+
 
     def note_refusal(self, raw: bytes) -> None:
         """Record the station's refusal frame, if that is what this packet is.

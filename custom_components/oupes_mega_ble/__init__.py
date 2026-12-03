@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -10,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_time_interval
 
 try:  # HA >= 2024.4 exposes the stop signal as a bus event
     from homeassistant.core import BUS_EVENT_HOME_ASSISTANT_STOP as _STOP_EVENT
@@ -127,7 +129,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         stale_timeout_minutes=stale_timeout,
         debug_attrs=debug_attrs,
         debug_raw=debug_raw,
-        runtime_max_minutes=runtime_max,        entry_id=entry.entry_id,
+        runtime_max_minutes=runtime_max,
+        entry_id=entry.entry_id,
+        entry=entry,
+    )
+
+    # Read-only cloud mirror (firmware status, scheduled tasks). No-op unless the owner
+    # opted in to storing the account login; failures are logged at debug and never
+    # affect the BLE path, which is the one the house depends on.
+    async def _cloud_refresh(_now=None) -> None:
+        await coordinator.async_refresh_cloud()
+        coordinator.async_update_listeners()
+
+    hass.async_create_task(_cloud_refresh())
+    entry.async_on_unload(
+        async_track_time_interval(hass, _cloud_refresh, timedelta(minutes=30))
     )
 
     # Perform the first refresh, but HARD-CAPPED. The coordinator retries

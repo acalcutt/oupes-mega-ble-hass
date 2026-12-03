@@ -524,6 +524,70 @@ def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
     ]
 
 
+class OUPESCloudFirmwareSensor(SensorEntity):
+    """The station's firmware version as the OUPES account sees it - read-only.
+
+    Populated only when `remember_cloud_login` is on. The value comes from
+    `/api/app/device/list`, which carries `firmware_version` per bound device; nothing is
+    sent to the station to produce it, and nothing is installed.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:chip"
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
+        self.coordinator = coordinator
+        self._attr_unique_id = f"{entry.entry_id}_cloud_firmware_version"
+        self._attr_name = "Firmware Version (cloud)"
+        self._attr_device_info = _device_info(coordinator)
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.cloud_firmware_version
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        last = self.coordinator.cloud_last_sync
+        return {
+            "targets": self.coordinator.cloud_firmware_targets,
+            "last_cloud_sync": last.isoformat() if last else None,
+        }
+
+
+class OUPESScheduledTasksSensor(SensorEntity):
+    """How many scheduled tasks the OUPES account holds for this station - read-only.
+
+    These are cloud objects (`/api/app/timing/*`), not station registers: they are the
+    reason a station can be told to charge in a window at all, and Home Assistant cannot
+    see them over BLE. An empty list is a real answer - removing the device from the app
+    deletes its schedule.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:calendar-clock"
+    _attr_should_poll = False
+    _attr_native_unit_of_measurement = "tasks"
+
+    def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
+        self.coordinator = coordinator
+        self._attr_unique_id = f"{entry.entry_id}_scheduled_tasks"
+        self._attr_name = "Scheduled Tasks (cloud)"
+        self._attr_device_info = _device_info(coordinator)
+
+    @property
+    def native_value(self) -> int | None:
+        if not self.coordinator.cloud_tasks_seen:
+            return None
+        return len(self.coordinator.cloud_tasks)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return self.coordinator.cloud_tasks_summary
+
+
 class OUPESStationOwnershipSensor(SensorEntity):
     """Which side the station is currently paired to - read-only, derived from its answers.
 
@@ -1042,7 +1106,11 @@ async def async_setup_entry(
     wp_family = series == "guardian"
     if wp_family and str(entry.options.get(CONF_USER_ID) or "").strip():
         async_add_entities([OUPESPairingCodeSensor(coordinator, entry)])
-    async_add_entities([OUPESStationOwnershipSensor(coordinator, entry)])
+    async_add_entities([
+        OUPESStationOwnershipSensor(coordinator, entry),
+        OUPESCloudFirmwareSensor(coordinator, entry),
+        OUPESScheduledTasksSensor(coordinator, entry),
+    ])
     # An attribute-backed sensor is created the first time its attribute actually carries a value,
     # not at setup. A model whose firmware omits a field therefore never shows it at all, instead of
     # showing `unknown` for ever (or, worse, showing it and hiding it an hour later).

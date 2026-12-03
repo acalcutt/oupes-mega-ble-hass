@@ -15,7 +15,8 @@
           "open_id": "Cloud openId (Guardian / D5 V2 only)",
           "user_id": "Cloud userId (Guardian / D5 V2 only)",
           "cloud_email": "Cleanergy email — optional, used once, not saved",
-          "cloud_password": "Cleanergy password — optional, used once, not saved"
+          "cloud_password": "Cleanergy password — optional, used once, not saved",
+          "remember_cloud_login": "Remember the Cleanergy login"
         },
         "data_description": {
           "device_key": "10-character hex init token. On a Guardian / D5 V2 it is md5(user ID)[:10] and is shared by every station on your account, so it is not unique to one device. Overriding it here without re-pairing the station breaks the link: the station checks the key it was actually paired with.",
@@ -29,7 +30,8 @@
           "open_id": "Only for stations that advertise the BLE name WP - the Guardian / D5 V2 family, e.g. the Guardian 6000 V2. Enter the openId of the Cleanergy/OUPES account that owns the station (it is in the cloud device record). Leave empty for TT stations such as the Mega 1.",
           "user_id": "The five-digit number of the Cleanergy/OUPES account this station was paired with. In the Cleanergy app it is on the Profile tab, behind the Settings cog; this integration's 'Pairing Code' sensor shows it too (enable it under the device's entities if you want it on screen). Leave at 0 for TT (Mega) stations, which do not use one. Changing it re-pairs the station.",
           "cloud_email": "Fill both cloud fields to have openId and userId read from the vendor cloud for you. Used for that single request only: the options this dialog writes are built field by field, and the cloud fields are not among them, so they cannot land in Home Assistant's .storage or in a backup. Home Assistant's own debug logging may still echo form input — if that matters to you, leave these blank and fill in openId and userId above instead. Either route ends up identical.",
-          "cloud_password": "Sent over plain HTTP (the vendor offers no HTTPS endpoint) and discarded after the request. Nothing in this integration retains it."
+          "cloud_password": "Sent over plain HTTP (the vendor offers no HTTPS endpoint) and discarded after the request. Nothing in this integration retains it.",
+          "remember_cloud_login": "Stores the account email and password in this config entry so the read-only cloud features (firmware version, update check, scheduled-task list) can refresh without asking again. They are kept in Home Assistant's own storage in plain text and are included in any backup you take of this installation. Leave off to keep them out of the entry entirely; the two fields above are then used for one request only."
         },
         "description": "Your Cleanergy email and password are **not saved anywhere.** They are sent to the vendor once, to look up openId and userId, and then dropped — this integration stores only the values it reads back. Omit them and nothing changes except that you type those two values yourself.\n\nNote that the vendor API is plain HTTP with no HTTPS endpoint, so the credentials cross the network unencrypted, exactly as they do in the official app.\n\nThe identity stored here was {identity_source}."
       }

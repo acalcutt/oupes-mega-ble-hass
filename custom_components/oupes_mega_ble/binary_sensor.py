@@ -9,6 +9,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -112,6 +113,42 @@ class OUPESMegaBinarySensor(
         return bool(raw & mask) if mask else bool(raw)
 
 
+class OUPESFirmwareUpdateAvailable(BinarySensorEntity):
+
+    """True when the OUPES account offers firmware the station is not running - read-only.
+
+    The comparison is deliberately "differs", not "newer": the manifest's per-target versions
+    (0.0.3, 0.5.2) do not share a numbering scheme with the station's own firmware_version
+    (1.2.0), so ordering them would be invented meaning. Absent until the cloud mirror has
+    synced, and never populated unless `remember_cloud_login` is on.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:package-up"
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
+        self.coordinator = coordinator
+        self._attr_unique_id = f"{entry.entry_id}_firmware_update_available"
+        self._attr_name = "Firmware Update Available"
+        self._attr_device_info = _device_info(coordinator)
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.coordinator.cloud_update_available
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        targets = self.coordinator.cloud_firmware_targets
+        return {
+            "installed": self.coordinator.cloud_firmware_version,
+            "targets": [{"target": t.get("target"), "version": t.get("version"),
+                         "size": t.get("size")} for t in targets],
+            "note": "Read-only check. Updating is a JieLi OTA over BLE and is not done here.",
+        }
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -152,3 +189,4 @@ async def async_setup_entry(
 
     _add_seen_attrs()
     entry.async_on_unload(coordinator.async_add_listener(_add_seen_attrs))
+    async_add_entities([OUPESFirmwareUpdateAvailable(coordinator, entry)])

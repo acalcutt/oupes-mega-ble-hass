@@ -77,6 +77,12 @@ CONF_CONTINUOUS = "continuous_connection"
 
 # Config entry options - user-tuneable polling parameters (non-continuous mode).
 CONF_POLL_INTERVAL = "poll_interval"        # seconds between polls (default 30)
+# Opt-in: keep the Cleanergy account login in the config entry so the read-only cloud
+# features (firmware status, scheduled-task list) can refresh without a prompt. Stored in
+# .storage in plaintext, which is why it is off by default and never enabled silently.
+CONF_REMEMBER_CLOUD = "remember_cloud_login"
+CONF_CLOUD_EMAIL = "cloud_email"
+CONF_CLOUD_PASSWORD = "cloud_password"
 CONF_LIVE_PUSH_INTERVAL = "live_push_interval"  # live-push throttle, seconds (default 1)
 CONF_STALE_TIMEOUT = "stale_timeout"        # minutes before marking unavailable (default 15)
 
