@@ -198,6 +198,87 @@ async def async_fetch_device_info(
     )
 
 
+async def async_cloud_post(
+    hass: HomeAssistant,
+    path: str,
+    payload: dict,
+    token: str,
+) -> dict | None:
+    """POST to the cloud API, with the session token merged into the body.
+
+    Read-only callers only, for now. Measured 2026-12-03: the timing and OTA endpoints
+    reject GET with HTTP 405 and take the token as a *body* field alongside the common
+    platform/lang/systemVersion fields.
+    """
+    session = async_get_clientsession(hass)
+    body = {**_COMMON_PARAMS, **payload, "token": token}
+    try:
+        async with session.post(
+            f"{API_BASE}{path}",
+            json=body,
+            headers=_COMMON_HEADERS,
+            timeout=_TIMEOUT,
+        ) as resp:
+            if resp.status != 200:
+                _LOGGER.debug("Cloud API %s returned HTTP %d", path, resp.status)
+                return None
+            data = await resp.json(content_type=None)
+            if data.get("ret") != 1:
+                _LOGGER.debug("Cloud API %s error: %s", path, data.get("desc"))
+                return None
+            return data.get("info") or {}
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.debug("Cloud API %s request failed: %s", path, exc)
+        return None
+
+
+async def async_fetch_timing_list(
+    hass: HomeAssistant,
+    token: str,
+    device_id: str,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict | None:
+    """``POST /api/app/timing/list`` - the account's scheduled tasks for one station.
+
+    Both ``page`` and ``page_size`` are required; ``size``/``pageSize``/``limit`` are
+    rejected with "The page size field is required." An empty list is a genuine answer -
+    removing the device from the app deletes its schedule, which is how this was found.
+
+    Read-only. Nothing here writes to the account or the station.
+    """
+    if not token or not device_id:
+        return None
+    return await async_cloud_post(
+        hass,
+        "/api/app/timing/list",
+        {"device_id": device_id, "page": page, "page_size": page_size},
+        token,
+    )
+
+
+async def async_fetch_firmware_status(
+    hass: HomeAssistant,
+    token: str,
+    product_id: str,
+    sku: int | str,
+    version: str = "",
+) -> dict | None:
+    """``POST /api/app/ota/new_version`` - what firmware exists for this product/sku.
+
+    ``product_id`` and ``sku`` are required ("The product id field is required." /
+    "The sku field is required."). The reply nests a JSON string under ``ota_id`` with one
+    entry per target, each with its own version, size and a plain HTTP url - see
+    :func:`cloud_parse.parse_ota_manifest`. Read-only: this asks, it never installs.
+    """
+    if not token or not product_id or sku in (None, ""):
+        return None
+    payload = {"product_id": product_id, "sku": sku}
+    if version:
+        payload["version"] = version
+    return await async_cloud_post(hass, "/api/app/ota/new_version", payload, token)
+
+
 async def async_fetch_bound_devices(
     hass: HomeAssistant, token: str
 ) -> tuple[list[dict], dict] | None:

@@ -524,6 +524,43 @@ def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
     ]
 
 
+class OUPESStationOwnershipSensor(SensorEntity):
+    """Which side the station is currently paired to - read-only, derived from its answers.
+
+    Measured 2026-12-03: a station that accepts our AUTH answers with telemetry, and one
+    holding somebody else's pair answers `03 80 01 01 01` and drops the link. That is the
+    whole input. Nothing is written to the station to produce this value.
+
+    Why it exists: handing the station back to the vendor app for a firmware update and
+    reclaiming it for Home Assistant means the station is, at times, owned by something
+    else. Every symptom of that used to look identical to a broken integration; this
+    sensor says which of the two it is.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:account-key"
+    _attr_should_poll = False
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["home_assistant", "vendor_app_or_other", "unknown"]
+
+    def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
+        self.coordinator = coordinator
+        self._attr_unique_id = f"{entry.entry_id}_station_ownership"
+        self._attr_name = "Station Ownership"
+        self._attr_device_info = _device_info(coordinator)
+
+    @property
+    def native_value(self) -> str:
+        """The coordinator's live reading; 'unknown' until the station has answered."""
+        return getattr(self.coordinator, "station_ownership", "unknown")
+
+    @property
+    def available(self) -> bool:
+        """Always available: it reports a relationship, not a measurement."""
+        return True
+
+
 # -- Entity class -------------------------------------------------------------
 
 class OUPESPairingCodeSensor(SensorEntity):
@@ -1005,6 +1042,7 @@ async def async_setup_entry(
     wp_family = series == "guardian"
     if wp_family and str(entry.options.get(CONF_USER_ID) or "").strip():
         async_add_entities([OUPESPairingCodeSensor(coordinator, entry)])
+    async_add_entities([OUPESStationOwnershipSensor(coordinator, entry)])
     # An attribute-backed sensor is created the first time its attribute actually carries a value,
     # not at setup. A model whose firmware omits a field therefore never shows it at all, instead of
     # showing `unknown` for ever (or, worse, showing it and hiding it an hour later).

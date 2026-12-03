@@ -162,6 +162,10 @@ def _install_ha_stubs() -> None:
         SIGNAL_STRENGTH="signal_strength",
         TIMESTAMP="timestamp",
         TEXT=None,
+        # Stub drift, caught by tests/test_stored_energy_runtime.py on 2026-12-03: the
+        # ownership sensor uses ENUM and the stub did not carry it, so a real HA enum
+        # failed to import under the stub regime while working in production.
+        ENUM="enum",
     )
 
     # sensor.py subclasses SensorEntityDescription as a @dataclass, so the

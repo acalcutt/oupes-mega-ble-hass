@@ -154,6 +154,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # unavailable with nothing in the UI saying why. That silent shape cost a whole
         # evening, so it now raises a repair issue instead.
         self.refusal_seen = False
+        # Who the station currently accepts: "home_assistant" once we get telemetry,
+        # "vendor_app_or_other" when it answers 03 80 01 01 01, "unknown" before either.
+        # Read-only: this is derived from the station's own answers, never written to it.
+        self.station_ownership: str = "unknown"
         self.entry_id = entry_id
         self._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
         self.stale_timeout = timedelta(minutes=stale_timeout_minutes)
@@ -443,9 +447,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         `03 80 01 01 01` / `01 80 01 01 01` is the station saying it does not
         recognise the (user id, key) pair it was sent. Nothing else produces it.
         """
-        if len(raw) >= 5 and raw[0] in (0x01, 0x03) and raw[1] == 0x80 and raw[2] == 0x01 \
-                and raw[3] == 0x01 and raw[4] == 0x01:
+        if is_refusal(raw):
             self.refusal_seen = True
+            self.station_ownership = "vendor_app_or_other"
 
     def _clear_refusal_issue(self) -> None:
         """Drop the repair issue once a poll actually succeeds."""
@@ -954,6 +958,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             """Merge parsed attribute values into running data dicts."""
             nonlocal got_data, current_slot
             got_data = True
+            self.station_ownership = "home_assistant"
             if 101 in parsed:
                 slot = parsed[101]
                 # Slot 0 is not a battery. The firmware emits dpid 101 = 0 during
