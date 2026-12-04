@@ -186,8 +186,19 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
         self.stale_timeout = timedelta(minutes=stale_timeout_minutes)
         self._pending_command: bytes | None = None
+        # Only the WP family (Guardian / D5 V2) authenticates with the account-bound
+        # config-net-info frames. A TT station (Mega family) gets the legacy sequence, and
+        # sending it AUTH frames is not harmless: measured 2026-12-04 from a user report,
+        # a Mega with a stored user id accepted the connection, answered 0 bytes, and
+        # dropped it (diagnostics: connects 2, keepalives 2, notifications 0, bytes_rx 0).
+        # Upstream never stores a user id for a TT install because its flow only asks for
+        # one on the WP path; this fork mints an identity for every station, so the
+        # filter has to live here as well as being absent in the flow.
+        auth_identity = self.product_series == "guardian"
         self._init_sequence = build_init_sequence(
-            device_key, open_id=open_id, user_id=user_id
+            device_key,
+            open_id=open_id if auth_identity else "",
+            user_id=user_id if auth_identity else 0,
         )
         self._continuous = continuous
         # The BLE client currently held open by the continuous task, so a
@@ -759,6 +770,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         c_last_push: list[float] = [0.0]
         c_push_pending: list[bool] = [False]
         _push_snapshot_warned = [False]
+        c_silent_warned: list[bool] = [False]
 
         def _push_snapshot() -> None:
             """Publish the current attrs to HA. Event-loop thread only."""
@@ -995,6 +1007,22 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 # correct: it remains the safety net that publishes even if the
                 # station ever answers a keepalive without notifying.
                 self.link_stats["keepalives"] += 1
+                # A station that accepts the connection and answers nothing looks identical to a
+                # healthy link in every user-facing view: entities stay Unknown, no error is
+                # raised. Measured 2026-12-04 (issue #16, Mega/TT): connects 2, keepalives 2,
+                # notifications 0, bytes_rx 0, link dropped - and nothing said so. One warning
+                # per connection, because a silent link retried every 10 s would otherwise
+                # flood the log.
+                if not c_silent_warned[0] and self.link_stats["keepalives"] >= 3 and not self.link_stats["notifications"]:
+                    c_silent_warned[0] = True
+                    _LOGGER.warning(
+                        "%s: the link is up and answering nothing - %d keepalives sent, 0 "
+                        "bytes received. The station accepts the connection and then stays "
+                        "silent, which is a refusal rather than a decode problem. Diagnostics "
+                        "carry the same counters under 'connection'",
+                        self.device_name or self.address,
+                        self.link_stats["keepalives"],
+                    )
                 _push_snapshot()
 
                 try:
