@@ -1,3 +1,15 @@
+## 2.0.2 - 2026-12-04
+
+* **Diagnostics now include the attribute map.** Every report that says "X is unknown" needed the
+  same missing datum: which dpids this firmware actually sends and what they carried. The download
+  now carries `attributes`: the last poll's dpid -> value map, the dpids seen this session (split
+  into numeric dpids and per-pack keys), the poll count, and which external-battery slots reported.
+  Verified on the live station: 45 values in the last poll, 49 dpids seen, 3 battery slots, and
+  confirmed that neither the device key nor the user id appears in the file.
+* Two crashes this exposed on the live box are fixed and covered by tests: the attribute map and the
+  coordinator's seen-attribute set mix integer dpids with string keys, so sorting them raised
+  "'<' not supported between instances of 'str' and 'int'".
+
 ## 2.0.1 - 2026-12-04
 
 * **Entity ids are repaired, and the rule is now enforced.** Entity ids are slugs of the display
