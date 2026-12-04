@@ -53,13 +53,34 @@ def _chunk(payload: bytes, prefix: int) -> list[bytes]:
 CLAIM_OPCODE = 0xA8
 
 
-def build_claim_payload(device_key: str, token: str, cmd: int = OUPES_CMD_FIELD) -> bytes:
-    """The 153-byte payload of the app's claim packet."""
+def build_claim_payload(
+    device_key: str, token: str, cmd: int = OUPES_CMD_FIELD,
+    ssid: str = "", psk: str = "",
+) -> bytes:
+    """The 153-byte payload of the app's claim packet.
+
+    With *ssid* / *psk* empty this reproduces the capture exactly (0x02 filler in the SSID slot,
+    zeroed password). Passing real credentials fills those two slots, which is what the vendor app
+    does on the families that provision WiFi over BLE.
+
+    MEASURED 2026-12-03 on a Guardian 6000 V2 (WP, 95haDY): a claim carrying a real SSID and
+    password is REFUSED - the station answers ``03 80 01 01 01`` mid-sequence, drops the link and
+    never joins the network. So on this family WiFi is the vendor app's job, and config_flow
+    refuses those two fields on the Guardian series for exactly that reason. The parameters stay
+    here because the legacy TT family does provision WiFi over BLE; they are never populated by
+    the Guardian path.
+    """
     body = bytearray()
     body += bytes([0x01, CLAIM_OPCODE])
-    body += bytes([0x02]) * 32          # SSID slot: 0x02 filler in the claim packet
-    body += bytes(64)                    # password
-    body += bytes(6)                     # bssid
+    if ssid:
+        body += ssid.encode("ascii")[:32].ljust(32, bytes(1))
+    else:
+        body += bytes([0x02]) * 32      # SSID slot: 0x02 filler in the capture
+    if psk:
+        body += psk.encode("ascii")[:64].ljust(64, bytes(1))
+    else:
+        body += bytes(64)               # password
+    body += bytes(6)                    # bssid
     body += device_key.strip().encode("ascii")[:10].ljust(10, bytes(1))
     body += token.encode("ascii")[:33].ljust(33, bytes(1))
     body += bytes(6)
@@ -137,7 +158,8 @@ def build_claim_auth(device_key: str, ssid_fill: int = 0x01) -> bytes:
 
 
 def build_app_claim_sequence(
-    device_key: str, user_id: int = 0, token: str = "", now: int | None = None
+    device_key: str, user_id: int = 0, token: str = "", now: int | None = None,
+    ssid: str = "", psk: str = "",
 ) -> list[bytes]:
     """The whole app claim, in order, as captured. *user_id* is unused here on purpose.
 
@@ -148,7 +170,7 @@ def build_app_claim_sequence(
     stamp = int(time.time() if now is None else now)
     frames: list[bytes] = []
     frames.append(ts_packet(0x03, stamp))
-    frames.extend(_chunk(build_claim_payload(device_key, token), prefix=0x03))
+    frames.extend(_chunk(build_claim_payload(device_key, token, ssid=ssid, psk=psk), prefix=0x03))
     frames.append(ts_packet(0x01, stamp + 1))
     frames.extend(_chunk(build_claim_auth(device_key), prefix=0x01))
     frames.extend([POKE_START, POKE_FINISH, POKE_AFTER, POKE_KEEPALIVE_FIRST])
@@ -156,7 +178,8 @@ def build_app_claim_sequence(
 
 
 def build_app_claim_plan(
-    device_key: str, user_id: int = 0, token: str = "", now: int | None = None
+    device_key: str, user_id: int = 0, token: str = "", now: int | None = None,
+    ssid: str = "", psk: str = "",
 ) -> list[tuple[int, bytes]]:
     """The same frames as build_app_claim_sequence(), with the app's own pacing.
 
@@ -168,7 +191,7 @@ def build_app_claim_plan(
     stamp = int(time.time() if now is None else now)
     plan: list[tuple[int, bytes]] = []
     plan.append((300, ts_packet(0x03, stamp)))
-    claim = _chunk(build_claim_payload(device_key, token), prefix=0x03)
+    claim = _chunk(build_claim_payload(device_key, token, ssid=ssid, psk=psk), prefix=0x03)
     for frame in claim:
         plan.append((1, frame))
     plan.append((480, ts_packet(0x01, stamp + 1)))
