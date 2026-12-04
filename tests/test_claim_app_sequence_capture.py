@@ -114,3 +114,40 @@ def test_real_credentials_land_in_the_ssid_and_password_slots():
     default = build_claim_payload(KEY, TOKEN)
     assert default[2:34] == bytes([0x02]) * 32
     assert default[34:98] == bytes(64)
+
+
+# ---------------------------------------------------------------------------
+# The app's A3 WiFi frame (captured 2026-12-04 while an add succeeded)
+# ---------------------------------------------------------------------------
+
+def test_wifi_frame_layout_matches_the_capture_offsets():
+    """SSID at 2, PSK at 34, opcode 0xA3, 0x01-prefixed chunks and a 0x89 terminator.
+
+    Only the layout is pinned: the two trailing fields in the capture are unidentified (one behaves
+    like a device key, one like a token), so they are passed through and never guessed here.
+    """
+    from claim_seq import build_wifi_frames, build_wifi_payload
+
+    payload = build_wifi_payload("MyNet", "s3cret", tail_a=b"\xaa\xbb", tail_b=b"deadbeef01")
+    assert payload[1] == 0xA3
+    assert payload[2:34] == b"MyNet".ljust(32, bytes(1))
+    assert payload[34:98] == b"s3cret".ljust(64, bytes(1))
+    assert payload[98:100] == b"\xaa\xbb"
+    assert payload[100:110] == b"deadbeef01"
+
+    frames = build_wifi_frames("MyNet", "s3cret", tail_a=b"\xaa\xbb", tail_b=b"deadbeef01")
+    assert all(f[0] == 0x01 for f in frames)
+    assert frames[-1][1] == 0x89
+    rebuilt = b"".join(f[2:19] for f in frames[:-1])
+    assert rebuilt.startswith(payload)
+
+
+def test_wifi_payload_rejects_credentials_that_cannot_fit():
+    from claim_seq import build_wifi_payload
+
+    for ssid, psk in (("x" * 33, "p"), ("ok", "p" * 65)):
+        try:
+            build_wifi_payload(ssid, psk)
+        except ValueError:
+            continue
+        raise AssertionError("oversized credentials must be rejected, not truncated silently")

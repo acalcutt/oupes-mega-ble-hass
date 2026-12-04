@@ -202,3 +202,57 @@ def build_app_claim_plan(
     plan.append((1, POKE_AFTER))
     plan.append((20, POKE_KEEPALIVE_FIRST))
     return plan
+
+# ---------------------------------------------------------------------------
+# The app's WiFi-provisioning frame (opcode 0xA3), reconstructed 2026-12-04
+#
+# Captured while the app added a station successfully (app-newaccount.pcap). Three chunked runs
+# with prefix 0x01, 17 payload bytes per chunk plus CRC, terminated by 0x89:
+#
+#   a8 153 B   AUTH: ssid 0x01 filler, key at 104
+#   a3 119 B   WiFi: ^^^^^^^^^^^ SSID at offset 2, PSK at offset 34, then two ascii-hex fields
+#   a3 153 B   WiFi + identity: same offsets, then a binary blob and a longer hex run
+#
+# What our own earlier attempt got wrong: it put SSID/PSK inside the 0xA8 AUTH frame at different
+# offsets, and the station answered 03 80 01 01 01 mid-sequence. Wrong frame, not a wrong password.
+#
+# The two trailing fields are NOT identified (one behaves like a device key, one like a token), so
+# they are parameters here, never invented. Nothing in this module sends credentials into an A8.
+# ---------------------------------------------------------------------------
+
+WIFI_OPCODE = 0xA3
+WIFI_SSID_OFFSET = 2
+WIFI_PSK_OFFSET = 34
+
+
+def build_wifi_payload(
+    ssid: str,
+    psk: str,
+    tail_a: bytes = b"",
+    tail_b: bytes = b"",
+    padding: int = 0,
+) -> bytes:
+    """The app's A3 WiFi payload: opcode, SSID at 2, PSK at 34, then caller-supplied tails.
+
+    *tail_a* / *tail_b* are the two unidentified fields from the capture, passed through verbatim.
+    *padding* pads the payload with zero bytes at the end so it can be chunked to a specific length
+    (the capture shows both a 119-byte and a 153-byte variant of this frame).
+    """
+    if len(ssid.encode("ascii")) > 32 or len(psk.encode("ascii")) > 64:
+        raise ValueError("ssid must fit 32 bytes and psk 64 bytes (measured limits)")
+    body = bytearray()
+    body += bytes([0x01, WIFI_OPCODE])
+    body += ssid.encode("ascii").ljust(32, bytes(1))
+    body += psk.encode("ascii").ljust(64, bytes(1))
+    body += bytes(tail_a)
+    body += bytes(tail_b)
+    if padding:
+        body += bytes(padding)
+    return bytes(body)
+
+
+def build_wifi_frames(
+    ssid: str, psk: str, tail_a: bytes = b"", tail_b: bytes = b"", padding: int = 0
+) -> list[bytes]:
+    """The A3 WiFi frame as 0x01-prefixed chunks plus the 0x89 terminator, as the app sends it."""
+    return _chunk(build_wifi_payload(ssid, psk, tail_a, tail_b, padding), prefix=0x01)
