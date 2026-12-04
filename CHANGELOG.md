@@ -1,3 +1,20 @@
+## 2.0.1 - 2026-12-04
+
+* **Entity ids are repaired, and the rule is now enforced.** Entity ids are slugs of the display
+  name, so improving a name in a release moves the id - and every automation, dashboard and history
+  reference with it. Ten entities moved between 1.4.41 and 2.0.0; three of them were only found on a
+  dashboard as "Entity not found". `CURRENT_TO_LEGACY_OBJECT_ID` now maps today's suffix back to the
+  one users already have, applied at setup, so a re-add (which recreates ids from current names)
+  ends up with the ids your config expects. Verified by breaking three entities on purpose and
+  watching the migration restore them.
+* **A guard test fails the build if an entity is renamed again without a mapping entry**, which is
+  the only thing that stops this class of breakage recurring.
+* Documented: an entity id has two inputs - the device name (prefix) and the entity name (suffix).
+  Renaming the device renames every entity; the suffix migration cannot repair that, so the device
+  name is part of the identity too.
+* Tests: 476 pass, including the double-rename case (`estimated_runtime_left` contains
+  `runtime_left`, which renamed it twice during the test - caught and fixed).
+
 ## 2.0.0 - 2026-12-04
 
 **Pair a station without the Cleanergy app.** Everything below was measured on a Guardian 6000 V2

@@ -132,6 +132,11 @@ def _install_ha_stubs() -> None:
     )
     const = _stub(
         "homeassistant.const",
+        # binary_sensor.py imports EntityCategory from here (the sensor platform imports it from
+        # helpers.entity), so the stub needs it or importing that module fails under the stub regime.
+        EntityCategory=types.SimpleNamespace(
+            DIAGNOSTIC="diagnostic", CONFIG="config",
+        ),
         Platform=types.SimpleNamespace(
             SENSOR="sensor", SWITCH="switch", BUTTON="button",
             BINARY_SENSOR="binary_sensor", NUMBER="number", TIME="time",
