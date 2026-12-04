@@ -584,6 +584,30 @@ Changes take effect immediately — no restart required.
 
 ---
 
+## Removing the integration
+
+Removing is not the mirror image of installing, because the two install paths differ.
+
+```
+Marketplace-tracked   untrack the repository, then restart and delete the config entry.
+                      Untracking removes the source and its update entity; it does not
+                      delete files, on purpose.
+manual folder         stop Home Assistant BEFORE deleting custom_components/oupes_mega_ble/.
+                      Deleting it while loaded makes Home Assistant fail that platform on
+                      every start until the folder comes back.
+```
+
+After a restart, delete the config entry in **Settings → Devices & Services**, and the
+device row if it lingers under **Devices**. That removes the entities; automations and
+dashboards referencing them are left with broken references, so check for
+`oupes_mega_ble` entity ids first.
+
+Uninstalling writes nothing to the station. The user ID and key live only in the config
+entry, so re-adding later means entering the user ID again on a `WP` station.
+
+The one state to avoid is deleting the folder while keeping the entry: Home Assistant then
+reports the integration as missing on every restart.
+
 ## Never "remove and re-add" — and what changed so it matters less
 
 Two separate failures were measured on 2026-12-04, both from deleting and re-adding an entry:
