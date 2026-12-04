@@ -1,3 +1,17 @@
+## 2.0.3 - 2026-12-04
+
+* Diagnostics carry link telemetry: connected state, connects/reconnects, keepalive cycles,
+  notifications received, bytes, packet sequences parsed vs empty, values applied, an opcode
+  histogram, the last BLE error and how long ago the last frame arrived. "Connected but silent",
+  "arriving but unparseable" and "dropping the link" used to look identical in a report - measured
+  on 2026-12-04, from a file that showed 39 silent entities and could not say which of the three
+  it was. Verified on a live link: 2624 notifications, 524 sequences parsed, histogram populated.
+* Diagnostics keep only the vendor prefix of the hardware identifiers: the address shows as
+  `C0:5D:89:xx:xx:xx` and the derived device id as `933ea0********`, with a test asserting the full
+  values never appear.
+* The counters start when the link connects, so nothing has to be enabled or left running first: a
+  diagnostics download a minute after setup is enough.
+
 ## 2.0.2 - 2026-12-04
 
 * **Diagnostics now include the attribute map.** Every report that says "X is unknown" needed the
