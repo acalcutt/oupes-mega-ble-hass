@@ -120,3 +120,37 @@ if __name__ == "__main__":
                 print("  FAIL  " + name + chr(10) + "        " + str(exc))
     print("some tests failed" if failed else "all tests passed")
     sys.exit(1 if failed else 0)
+
+
+# ---------------------------------------------------------------------------
+# The attribute map, added 2026-12-04 because three separate Mega symptoms all
+# reduced to "which registers actually arrived" - and the old diagnostics could
+# not answer that, costing a round trip and a 10-minute CSV.
+# ---------------------------------------------------------------------------
+
+class _Coordinator:
+    data = {"attrs": {3: 88, 105: 1, 78: 53600},
+            "ext_batteries": {1: {"charge": 100}, 2: {"charge": 97}}}
+    seen_attrs = {3, 4, 78, 105, "charge"}
+    polls_seen = 42
+
+
+class _Hass:
+    data = {"oupes_mega_ble": {"abc123": _Coordinator()}}
+
+
+def test_attributes_are_included_and_carry_no_identity():
+    payload = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(
+            _Hass(), Entry({"user_id": 24680, "device_key": KEY})
+        )
+    )
+    attrs = payload["attributes"]
+    assert attrs["last_poll"] == {"3": 88, "78": 53600, "105": 1}
+    # dpids and per-pack keys live in the same set on the coordinator; they must not be sorted
+    # together (that raises on mixed str/int, measured live 2026-12-04).
+    assert attrs["seen_in_this_session"] == {"dpids": [3, 4, 78, 105], "other_keys": ["charge"]}
+    assert attrs["polls_seen"] == 42
+    assert attrs["external_battery_slots"] == {"1": ["charge"], "2": ["charge"]}
+    text = repr(payload)
+    assert UID not in text and KEY not in text

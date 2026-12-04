@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .const import (
+    DOMAIN,
     CONF_ADDRESS,
     CONF_DEVICE_KEY,
     CONF_DEVICE_ID,
@@ -50,6 +51,20 @@ async def async_get_config_entry_diagnostics(
     # Which entities are silent right now. Half of all reports are "X is unknown", and the
     # answer is usually visible from this list without a second round trip. Ids only - no values,
     # nothing that identifies the owner.
+    coordinator = None
+    data_bag = getattr(hass, "data", None)
+    if isinstance(data_bag, dict):
+        coordinator = (data_bag.get(DOMAIN) or {}).get(entry.entry_id)
+    live = getattr(coordinator, "data", None) or {}
+    attrs = live.get("attrs") or {}
+    ext = live.get("ext_batteries") or {}
+    # seen_attrs mixes dpids (ints) and per-pack keys (strings) - sorting the mixture raises
+    # "not supported between instances of 'str' and 'int'", measured on the live box 2026-12-04.
+    since = getattr(coordinator, "seen_attrs", set()) or set()
+    seen_dpids = sorted(k for k in since if isinstance(k, int))
+    seen_other = sorted(k for k in since if isinstance(k, str))
+    polls_seen = getattr(coordinator, "polls_seen", 0)
+
     registry = er.async_get(hass)
     silent = sorted(
         f"{entity.entity_id}={(hass.states.get(entity.entity_id).state if hass.states.get(entity.entity_id) else 'missing')}"
@@ -80,6 +95,27 @@ async def async_get_config_entry_diagnostics(
         "entities_not_reporting": {
             "count": len(silent),
             "entities": silent[:40],
+        },
+        # The attribute map itself. Without it a report can only say "X is unknown", and every
+        # diagnosis costs another round trip: the maintainer needs to know which dpids this
+        # firmware actually sends and what they carry. Measured 2026-12-04 on a Mega 1 / Mega 2
+        # report where three symptoms (wrong charge mode, missing input/output watts, missing
+        # external batteries) all reduced to "which registers arrived".
+        #
+        # dpids and numbers only - no identity, no key, nothing that names the owner.
+        "attributes": {
+            # sorted(attrs.items()) is unsafe: the map mixes int dpids and str keys.
+            "last_poll": (
+                {str(k): v for k, v in sorted(attrs.items(), key=lambda kv: str(kv[0]))}
+                if attrs else {}
+            ),
+            "seen_in_this_session": {"dpids": seen_dpids, "other_keys": seen_other},
+            "polls_seen": polls_seen,
+            # Same mixed-type hazard as above: sort by str() at both levels.
+            "external_battery_slots": {
+                str(slot): sorted(v, key=str)
+                for slot, v in sorted((ext or {}).items(), key=lambda kv: str(kv[0]))
+            },
         },
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),
