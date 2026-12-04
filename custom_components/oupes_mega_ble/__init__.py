@@ -19,6 +19,7 @@ except ImportError:  # older cores only have the legacy constant
     from homeassistant.const import EVENT_HOMEASSISTANT_STOP as _STOP_EVENT
 
 from .const import (
+    CURRENT_TO_LEGACY_OBJECT_ID,
     entity_uid,
     migrate_uid,
     series_from_product_id,
@@ -116,6 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # One-time registry migration: legacy unique_ids keyed by the config entry id become
     # address-based, so a future re-add no longer renames every entity.
     _async_migrate_unique_ids(hass, entry)
+    _async_restore_legacy_object_ids(hass, entry)
 
     coordinator = OUPESMegaCoordinator(
         hass, address, name,
@@ -312,6 +314,46 @@ def _async_migrate_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> int:
             )
     if changed:
         _LOGGER.info("OUPES: migrated %d entity unique_ids to the address-based form", changed)
+    return changed
+
+
+def _async_restore_legacy_object_ids(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Put entity ids back to the suffixes users' configs already reference.
+
+    Entity ids are slugs of the display name, so a rename in a release moves them; a re-add recreates
+    them from today's names. ``CURRENT_TO_LEGACY_OBJECT_ID`` maps today's suffix to the one that
+    existed before, and this rewrites the registry accordingly - only when the legacy id is free and
+    the entity actually has the current one, so an install already on the legacy ids is untouched.
+    """
+    registry = er.async_get(hass)
+    changed = 0
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        domain, _, object_id = item.entity_id.partition(".")
+        # the object id is "<area>_<device>_<name>"; only the trailing name suffix is mapped
+        for current, legacy in CURRENT_TO_LEGACY_OBJECT_ID.items():
+            if current == legacy:
+                continue
+            if not object_id.endswith(f"_{current}"):
+                continue
+            # Already on the legacy id? Then the legacy suffix itself ends with the current one
+            # (e.g. "estimated_runtime_left" ends with "runtime_left") and renaming again would
+            # produce "estimated_estimated_runtime_left" - measured 2026-12-04 during the test.
+            if object_id.endswith(f"_{legacy}"):
+                continue
+            candidate = f"{domain}.{object_id[: -len(current)]}{legacy}"
+            if candidate == item.entity_id or registry.async_get(candidate) is not None:
+                continue
+            try:
+                registry.async_update_entity(item.entity_id, new_entity_id=candidate)
+                changed += 1
+            except Exception as exc:  # noqa: BLE001 - never break setup over a rename
+                _LOGGER.warning(
+                    "OUPES: could not restore legacy id for %s (%s)",
+                    item.entity_id, type(exc).__name__,
+                )
+            break
+    if changed:
+        _LOGGER.info("OUPES: restored %d entity ids to the legacy suffix users' configs use", changed)
     return changed
 
 

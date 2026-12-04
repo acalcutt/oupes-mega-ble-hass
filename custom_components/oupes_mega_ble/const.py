@@ -323,3 +323,35 @@ def migrate_uid(unique_id: str, entry_id: str, address: str) -> str | None:
     if not unique_id.startswith(prefix):
         return None
     return f"{address.strip().upper()}_{unique_id[len(prefix):]}"
+
+# ---------------------------------------------------------------------------
+# Object-id stability (2026-12-04)
+#
+# Entity ids are slugs of the *display name*, so renaming an entity between releases moves its id -
+# and every user's automations, dashboards and history references with it. Measured on this install:
+# ten entities moved between 1.4.41 and 2.0.0 (three of them found only on a dashboard as "Entity not
+# found"), because their names were improved and the ids followed.
+#
+# The map below is the repair, and the contract: current object id suffix -> the suffix users
+# already have. On setup, an entity whose id matches the key is renamed back to the value, so a
+# re-add (which recreates ids from today's names) ends up with the ids the user's config expects.
+#
+# If a future release renames an entity again, it MUST add an entry here - the guard test fails
+# otherwise, which is the only thing that stops this class of breakage recurring.
+CURRENT_TO_LEGACY_OBJECT_ID: dict[str, str] = {
+    # sensor / number
+    "battery_limit_discharge_lower": "lower_discharge_limit",
+    "battery_limit_charge_upper": "upper_charge_limit",
+    "runtime_left": "estimated_runtime_left",
+    "time_to_full_estimated": "estimated_time_to_full",
+    "dc_total_input_power": "solar_input_power",
+    "car_12v_power": "dc_12v_output",
+    "inverter_self_use": "inverter_self_use",
+    # switch
+    "dc_output": "car_port",
+}
+
+
+def legacy_object_id_suffixes() -> dict[str, str]:
+    """The map without the entries that are already identical (kept for the guard test)."""
+    return {cur: old for cur, old in CURRENT_TO_LEGACY_OBJECT_ID.items() if cur != old}
