@@ -114,10 +114,18 @@ def test_overrides_target_real_sensor_keys():
 def test_unique_id_must_keep_using_the_key():
     """The safety property under the whole rename.  Read it as a contract, not a curiosity."""
     src = _src()
-    assert '_attr_unique_id = f"{entry.entry_id}_{description.key}"' in src, (
-        "unique_id no longer derives purely from description.key. Names are cosmetic and "
-        "change between releases; binding identity to a name means the next rename wipes "
-        "every existing user's entity_id and its history."
+    # The contract is unchanged - identity derives from the description KEY, never from the
+    # display name - but the prefix moved from the config entry id to the station's address on
+    # 2026-12-04, so a re-add no longer creates brand-new entities (see
+    # tests/test_unique_id_identity.py). Both halves are asserted here.
+    assert "entity_uid(entry, description.key)" in src, (
+        "unique_id no longer derives from description.key. Names are cosmetic and change "
+        "between releases; binding identity to a name means the next rename wipes every "
+        "existing user's entity_id and its history."
+    )
+    assert "entry.entry_id}_{" not in src, (
+        "unique_id must not be keyed on the config entry id: removing and re-adding the entry "
+        "would regenerate every id and rename every entity (measured 2026-12-04)."
     )
 
 

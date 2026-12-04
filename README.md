@@ -471,6 +471,7 @@ this was measured on a Guardian 6000 V2 (`WP`) on 2026-11-29.
 
 | Situation | Survives? | What it takes |
 |---|---|---|
+| The station stops working | **yes** | **Reconfigure** the entry (keep the entry and every entity id). Do not remove and re-add: that renames all entities and breaks automations |
 | Home Assistant rebuilt, integration reinstalled, entry lost | **yes** | The five-digit user id alone: re-add, choose *Use my Cleanergy user ID*. No app, no account, no internet. |
 | The Cleanergy app stops working, or OUPES changes its login | **yes**, while the station keeps its pairing | Nothing to do. The integration is BLE-only and never calls the vendor. |
 | OUPES shuts its cloud down | **yes**, same as above | Nothing — until the station loses its pairing. |

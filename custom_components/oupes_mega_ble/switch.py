@@ -18,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id, SERIES_SETTINGS, unsupported_on_series
+from .const import entity_uid, DOMAIN, series_from_product_id, SERIES_SETTINGS, unsupported_on_series
 from .coordinator import OUPESMegaCoordinator
 from .protocol import (
     OUTPUT_AC_BIT,
@@ -112,7 +112,7 @@ class OUPESMegaSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
 
     # -- Availability ---------------------------------------------------------
@@ -242,7 +242,7 @@ class OUPESSettingSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
         self._optimistic_state: bool | None = None
 

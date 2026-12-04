@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id, unsupported_on_series
+from .const import entity_uid, DOMAIN, series_from_product_id, unsupported_on_series
 from .coordinator import OUPESMegaCoordinator
 from .sensor import _device_info
 
@@ -87,7 +87,7 @@ class OUPESMegaBinarySensor(
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
 
     @property
@@ -130,7 +130,7 @@ class OUPESFirmwareUpdateAvailable(BinarySensorEntity):
 
     def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
         self.coordinator = coordinator
-        self._attr_unique_id = f"{entry.entry_id}_firmware_update_available"
+        self._attr_unique_id = entity_uid(entry, "firmware_update_available")
         self._attr_name = "Firmware Update Available"
         self._attr_device_info = _device_info(coordinator)
 

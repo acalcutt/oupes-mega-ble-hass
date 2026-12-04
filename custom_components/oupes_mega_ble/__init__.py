@@ -19,6 +19,8 @@ except ImportError:  # older cores only have the legacy constant
     from homeassistant.const import EVENT_HOMEASSISTANT_STOP as _STOP_EVENT
 
 from .const import (
+    entity_uid,
+    migrate_uid,
     series_from_product_id,
     unsupported_on_series,
     ATTR78_RUNTIME_MAX,
@@ -111,6 +113,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_PRODUCT_ID: product_id}
         )
+    # One-time registry migration: legacy unique_ids keyed by the config entry id become
+    # address-based, so a future re-add no longer renames every entity.
+    _async_migrate_unique_ids(hass, entry)
+
     coordinator = OUPESMegaCoordinator(
         hass, address, name,
         device_key=device_key,
@@ -273,6 +279,40 @@ def _async_hide_retired_entities(
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Handle config entry options update (reload)."""
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+def _async_migrate_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Move legacy entry-id-based unique_ids onto the station's address.
+
+    Before 2026-12-04 every entity used ``f"{entry.entry_id}_{key}"``, so deleting and re-adding the
+    integration produced brand-new entities and renamed all of them (measured: 112 broken references
+    in the house config). ``entity_uid()`` now keys on the MAC, which survives a re-add - but the
+    registry rows of an existing install still hold the old form, so they are rewritten here once.
+
+    Runs before the platforms are set up, so the entities that come up afterwards find their
+    existing registry entries instead of creating duplicates.
+    """
+    address = str(entry.data.get(CONF_ADDRESS, "") or "")
+    if not address:
+        return 0
+    registry = er.async_get(hass)
+    changed = 0
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        new_uid = migrate_uid(item.unique_id, entry.entry_id, address)
+        if not new_uid:
+            continue
+        try:
+            registry.async_update_entity(item.entity_id, new_unique_id=new_uid)
+            changed += 1
+        except Exception as exc:  # noqa: BLE001 - a clash must not break setup
+            _LOGGER.warning(
+                "OUPES: could not migrate unique_id for %s (%s); leaving it as it was",
+                item.entity_id,
+                type(exc).__name__,
+            )
+    if changed:
+        _LOGGER.info("OUPES: migrated %d entity unique_ids to the address-based form", changed)
+    return changed
 
 
 def _async_sync_code_repair(

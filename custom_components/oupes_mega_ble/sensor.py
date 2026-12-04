@@ -26,7 +26,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_USER_ID, DOMAIN
+from .const import entity_uid, CONF_USER_ID, DOMAIN
 from .coordinator import OUPESMegaCoordinator
 from .protocol import (
     ATTR_MAP,
@@ -539,7 +539,7 @@ class OUPESCloudFirmwareSensor(SensorEntity):
 
     def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
         self.coordinator = coordinator
-        self._attr_unique_id = f"{entry.entry_id}_cloud_firmware_version"
+        self._attr_unique_id = entity_uid(entry, "cloud_firmware_version")
         self._attr_name = "Firmware Version (cloud)"
         self._attr_device_info = _device_info(coordinator)
 
@@ -573,7 +573,7 @@ class OUPESScheduledTasksSensor(SensorEntity):
 
     def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
         self.coordinator = coordinator
-        self._attr_unique_id = f"{entry.entry_id}_scheduled_tasks"
+        self._attr_unique_id = entity_uid(entry, "scheduled_tasks")
         self._attr_name = "Scheduled Tasks (cloud)"
         self._attr_device_info = _device_info(coordinator)
 
@@ -610,7 +610,7 @@ class OUPESStationOwnershipSensor(SensorEntity):
 
     def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
         self.coordinator = coordinator
-        self._attr_unique_id = f"{entry.entry_id}_station_ownership"
+        self._attr_unique_id = entity_uid(entry, "station_ownership")
         self._attr_name = "Station Ownership"
         self._attr_device_info = _device_info(coordinator)
 
@@ -647,7 +647,7 @@ class OUPESPairingCodeSensor(SensorEntity):
 
     def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
         self.coordinator = coordinator
-        self._attr_unique_id = f"{entry.entry_id}_pairing_code"
+        self._attr_unique_id = entity_uid(entry, "pairing_code")
         self._attr_name = "Pairing Code"
         self._attr_device_info = _device_info(coordinator)
         code = str(entry.options.get(CONF_USER_ID) or "").strip()
@@ -678,7 +678,7 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
         # the unit property only reads the _attr). Without this line every
         # sensor reports with no unit at all; owner-verified in 2026.10.
         self._attr_native_unit_of_measurement = description.native_unit_of_measurement
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
         # Last plausible pooled SoC, held across a poll whose SoC field decoded
         # to something impossible (see protocol.SOC_PLAUSIBLE_MAX). Only used
