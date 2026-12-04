@@ -242,7 +242,10 @@ async def _pairing_cycle(
             # short AUTH, three pokes. See claim_seq.build_app_claim_plan for the timings
             # and tests/test_claim_app_sequence_capture.py for the pinned bytes.
             plan = build_app_claim_plan(
-                key, user_id=user_id, token=token or _DUMMY_TOKEN.decode("ascii")
+                key, user_id=user_id, token=token or _DUMMY_TOKEN.decode("ascii"),
+                # Real credentials only reach the claim when the caller supplies them; the
+                # capture-exact path stays the default.
+                ssid=ssid, psk=psk,
             )
             for delay_ms, pkt in plan:
                 await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)

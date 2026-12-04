@@ -24,6 +24,7 @@ sys.path.insert(
 
 from claim_seq import (  # noqa: E402
     build_app_claim_plan,
+    build_claim_payload,
     build_app_claim_sequence,
     build_claim_auth,
     ts_packet,
@@ -99,3 +100,17 @@ def test_claim_auth_is_153_bytes_not_the_paired_form():
 def test_ts_packet_is_stable_for_a_fixed_time():
     assert ts_packet(0x03, STAMP).hex() == CAPTURED[0]
     assert ts_packet(0x01, STAMP + 1).hex() == CAPTURED[11]
+
+def test_real_credentials_land_in_the_ssid_and_password_slots():
+    """With ssid/psk supplied, the claim carries them instead of the 0x02 filler.
+
+    Never verified against the station - the capture used the filler - so this pins only WHERE the
+    bytes go: SSID at 2..34, password at 34..98, key still at 104..114.
+    """
+    payload = build_claim_payload(KEY, TOKEN, ssid="MyNet", psk="s3cret")
+    assert payload[2:34] == b"MyNet".ljust(32, bytes(1))
+    assert payload[34:98] == b"s3cret".ljust(64, bytes(1))
+    assert payload[104:114] == KEY.encode()
+    default = build_claim_payload(KEY, TOKEN)
+    assert default[2:34] == bytes([0x02]) * 32
+    assert default[34:98] == bytes(64)
