@@ -205,6 +205,41 @@ Untracking is not the same as removing files. Removing deletes
 `custom_components/oupes_mega_ble/` while the integration is still loaded, so Home
 Assistant errors until you restart and reinstall. Do the untrack, not that.
 
+### Removing the integration
+
+There are two ways to have this installed, and they are removed differently. Removing
+the wrong way leaves Home Assistant erroring at every start, so check which one you have
+first: **Settings → Devices & Services → Integrations** — if the OUPES entry offers
+"Update" through Marketplace, it is repository-installed; if there is no such source,
+the folder was copied in by hand.
+
+**Repository-installed (Marketplace)**
+
+1. **Untrack** the repository in Marketplace. Untracking stops it being offered again and
+   stops its update entity; it does **not** delete files, which is deliberate.
+2. Restart Home Assistant, then delete the OUPES config entry in
+   **Settings → Devices & Services**.
+
+**Manual install (a folder you copied in)**
+
+1. **Stop Home Assistant first.** Deleting `custom_components/oupes_mega_ble/` while the
+   integration is loaded leaves Home Assistant failing that platform on every start until
+   the folder is restored.
+2. Delete `config/custom_components/oupes_mega_ble/` (File editor, Samba, or SSH).
+3. Start Home Assistant once, then delete the OUPES config entry and, if it is still
+   listed, the device row under **Settings → Devices & Services → Devices**.
+
+**Either way**
+
+* Deleting the config entry removes the entities. Automations and dashboards that
+  reference them hold broken references afterwards, so search for `oupes_mega_ble`
+  entity ids before you do it.
+* Your station keeps its pairing; nothing is written to the device by uninstalling. The
+  user ID and key stay in the entry only, so re-adding later means entering the user ID
+  again on a `WP` station.
+* Do not delete the folder *and* keep the entry: that is the state that produces
+  "integration not found" errors on every restart.
+
 ### Keeping Marketplace from overwriting local edits
 
 The `OUPES … Update` entity never installs anything by itself, but "Update all" on
