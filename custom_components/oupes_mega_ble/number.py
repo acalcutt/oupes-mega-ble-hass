@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id, SERIES_SETTINGS
+from .const import entity_uid, DOMAIN, series_from_product_id, SERIES_SETTINGS
 from .coordinator import OUPESMegaCoordinator
 from .protocol import build_setting_command, sane_percent_limit
 from .sensor import _device_info
@@ -252,7 +252,7 @@ class OUPESMegaNumber(CoordinatorEntity[OUPESMegaCoordinator], NumberEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
         self._optimistic_value: float | None = None
         if description.note:

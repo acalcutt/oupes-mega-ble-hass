@@ -295,3 +295,31 @@ SERIES_SETTINGS: dict[str, frozenset[int]] = {
     "other":    frozenset({41, 45, 49, 58, 63}),
     "unknown":  frozenset({41, 45, 49, 58, 63}),  # safe minimal set
 }
+
+def entity_uid(entry, key: str) -> str:
+    """Stable unique_id for an entity: the station's Bluetooth address, not the config entry id.
+
+    Measured 2026-12-04: every entity used ``f"{entry.entry_id}_{key}"``, so deleting the config
+    entry and adding it again produced brand-new entities and renamed all of them, which broke 112
+    references in the house config. The device registry row survives a re-add (its identifier is the
+    MAC), so the MAC is the durable half of the pair - use it here and a re-add regenerates the same
+    unique_ids, which lets Home Assistant restore the same entity ids.
+
+    Callers pass the entry so the address can be read once; nothing else about the entry is used.
+    """
+    address = str(entry.data.get(CONF_ADDRESS, "") or "").strip().upper()
+    return f"{address}_{key}" if address else f"{entry.entry_id}_{key}"
+
+
+def migrate_uid(unique_id: str, entry_id: str, address: str) -> str | None:
+    """Return the new unique_id for a legacy entry-id-based one, or None if nothing to do.
+
+    Pure function so the migration can be tested without Home Assistant. Legacy ids look like
+    "<entry_id>_<key>"; the new form is "<MAC>_<key>".
+    """
+    if not unique_id or not address:
+        return None
+    prefix = f"{entry_id}_"
+    if not unique_id.startswith(prefix):
+        return None
+    return f"{address.strip().upper()}_{unique_id[len(prefix):]}"

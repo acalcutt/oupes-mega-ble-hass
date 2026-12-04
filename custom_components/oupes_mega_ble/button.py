@@ -31,7 +31,7 @@ from .const import (
     CONF_POLL_INTERVAL,
     CONF_PRODUCT_ID,
     DOMAIN,
-    series_from_product_id,
+    series_from_product_id,    entity_uid,
 )
 from .coordinator import OUPESMegaCoordinator
 from .sensor import _device_info
@@ -76,7 +76,7 @@ class OUPESReportProblemButton(ButtonEntity):
     def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
         self.coordinator = coordinator
         self._entry = entry
-        self._attr_unique_id = f"{entry.entry_id}_report_problem"
+        self._attr_unique_id = entity_uid(entry, "report_problem")
         self._attr_device_info = _device_info(coordinator)
 
     async def async_press(self) -> None:

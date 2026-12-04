@@ -412,13 +412,19 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if (svc.name or "").strip().upper().startswith(("TT", "WP"))
         ]
         suggested_address = discovered[0].address if discovered else ""
+        # The name is not cosmetic: entity ids are built from it, so a station added by hand and
+        # the same station added from discovery must propose the SAME name or every entity id
+        # differs between the two paths (measured 2026-12-04: 116 entities renamed that way).
+        suggested_name = (
+            (discovered[0].name or "").strip() if discovered else ""
+        ) or "OUPES Power Station"
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_ADDRESS, default=suggested_address): str,
-                    vol.Optional(CONF_NAME, default="OUPES Power Station"): str,
+                    vol.Optional(CONF_NAME, default=suggested_name): str,
                 }
             ),
             errors=errors,

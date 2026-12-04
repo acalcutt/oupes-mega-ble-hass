@@ -584,6 +584,34 @@ Changes take effect immediately — no restart required.
 
 ---
 
+## Never "remove and re-add" — and what changed so it matters less
+
+Two separate failures were measured on 2026-12-04, both from deleting and re-adding an entry:
+
+1. **Every entity was renamed.** Entity ids are built from *area + device name + entity name*, and
+   the device's user name had been set to `G6`. The re-add produced `sensor.basement_g6_*` where the
+   old entry had `sensor.basement_oupes_guardian_v2_*` — 116 entities renamed in one step, which
+   broke 112 references across automations, packages and dashboards with nothing in the UI saying so.
+2. **Unique ids were keyed on the config entry.** `unique_id = f"{entry.entry_id}_{key}"` meant a
+   re-add created brand-new entities rather than re-attaching the old ones.
+
+Both are now addressed:
+
+* `unique_id` is derived from the **station's MAC** (`entity_uid()` in `const.py`). The device
+  registry row is keyed on that MAC and survives a re-add, so a re-add regenerates the same unique
+  ids and the same entity ids — as long as the **device name has not changed**.
+* Existing installs are migrated in place on setup (`_async_migrate_unique_ids()`), which rewrote
+  the registry once and left every entity id untouched (verified: 73 entities, 0 legacy unique ids).
+* The manual-add form now proposes the same default name as discovery, so the two paths cannot
+  disagree about what the entities will be called.
+
+**Still true and worth saying plainly:** changing the entry's name (or the device name) changes every
+entity id the next time the entities are created. Treat the name as part of the identity, not a
+label.
+
+**So: for a station that stopped working, use Reconfigure — never remove and re-add.** Reconfigure
+keeps the entry id, the device and every entity id; a re-add cannot.
+
 ## Re-pairing an Existing Device
 
 If a device stops responding because it lost its pairing (or you changed WiFi
