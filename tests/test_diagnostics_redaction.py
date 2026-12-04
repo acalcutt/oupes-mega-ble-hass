@@ -203,3 +203,36 @@ def test_connection_telemetry_is_reported():
     assert link["sequences_parsed"] == 12
     text = repr(payload)
     assert UID not in text and KEY not in text
+
+
+class _ChurnCoordinator(_Coordinator):
+    """A link that has re-established repeatedly: 9 connects, 8 disconnects."""
+    link_stats = {
+        "connected": True, "connects": 9, "reconnects": 0, "keepalives": 40,
+        "disconnects": 8, "notifications": 900, "bytes_rx": 41000,
+        "sequences_parsed": 300, "sequences_empty": 2, "values_applied": 2400,
+        "opcodes": {"cmd1": 400}, "last_error": "", "last_notification_ago_s": None,
+        "link_up_since": None, "link_uptime_s": None,
+    }
+
+
+class _ChurnHass:
+    data = {"oupes_mega_ble": {"abc123": _ChurnCoordinator()}}
+
+
+def test_reconnects_counts_every_reestablishment_not_only_errors():
+    """"connects 40, reconnects 0" must not read as healthy after 39 drops.
+
+    Measured 2026-12-04: reconnects was only incremented in the BLE error path, so a radio move, a
+    proxy reboot or a dongle death left it at 0 while the link was actually churning. It is now
+    derived from connects, and disconnects are counted explicitly.
+    """
+    payload = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(
+            _ChurnHass(), Entry({"user_id": 24680, "device_key": KEY})
+        )
+    )
+    link = payload["connection"]
+    assert link["connects"] == 9
+    assert link["reconnects"] == 8          # derived, not the stale 0 the coordinator held
+    assert link["disconnects"] == 8

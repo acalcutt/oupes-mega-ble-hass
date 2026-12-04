@@ -90,6 +90,16 @@ async def async_get_config_entry_diagnostics(
     # "arriving and not parseable" and "dropping the link" all look identical from the entity list.
     stats = dict(getattr(coordinator, "link_stats", None) or {})
     last_rx = getattr(coordinator, "_last_notification", None)
+    # reconnects is derived, not counted by hand: every re-establishment after the first one is a
+    # reconnect, whether it followed an error or a clean disconnect. Counting it only in the
+    # exception path made "connects 40, reconnects 0" read as healthy after 39 drops (2026-12-04).
+    if stats.get("connects") is not None:
+        stats["reconnects"] = max(0, int(stats.get("connects") or 0) - 1)
+    up_since = getattr(coordinator, "link_stats", {}).get("link_up_since") if coordinator else None
+    if up_since is not None:
+        import time as _time
+
+        stats["link_uptime_s"] = round(_time.monotonic() - up_since, 1)
     if last_rx is not None:
         import time as _time
 

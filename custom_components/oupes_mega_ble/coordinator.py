@@ -257,6 +257,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             "connects": 0,
             "reconnects": 0,
             "keepalives": 0,
+            "disconnects": 0,
+            "link_up_since": None,
             "notifications": 0,
             "bytes_rx": 0,
             "sequences_parsed": 0,
@@ -265,6 +267,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             "opcodes": {},
             "last_error": "",
             "last_notification_ago_s": None,
+            "link_uptime_s": None,
         }
         self._last_notification: float | None = None
         self._debug_attrs = debug_attrs
@@ -718,7 +721,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
             except Exception as exc:  # noqa: BLE001
                 self.link_stats["connected"] = False
-                self.link_stats["reconnects"] += 1
+                self.link_stats["link_up_since"] = None
                 self.link_stats["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
                 _LOGGER.warning(
                     "Continuous BLE error for %s: %s — reconnecting in %ds",
@@ -737,7 +740,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
         def on_disconnect(_client: BleakClient) -> None:
             _LOGGER.debug("Continuous connection: %s disconnected", self.address)
-            self.link_stats["connected"] = False
+            st = self.link_stats
+            st["connected"] = False
+            st["disconnects"] += 1
+            st["link_up_since"] = None
             disconnected_event.set()
 
         c_rolling_soc: list[int] = [-1]
@@ -927,8 +933,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
 
             await client.start_notify(NOTIFY_CHAR_UUID, notification_handler)
-            self.link_stats["connected"] = True
-            self.link_stats["connects"] += 1
+            st = self.link_stats
+            st["connected"] = True
+            st["connects"] += 1
+            st["link_up_since"] = _time.monotonic()
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return
@@ -1193,8 +1201,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
             # -- Step 2: subscribe to notifications -----------------------
             await client.start_notify(NOTIFY_CHAR_UUID, notification_handler)
-            self.link_stats["connected"] = True
-            self.link_stats["connects"] += 1
+            st = self.link_stats
+            st["connected"] = True
+            st["connects"] += 1
+            st["link_up_since"] = _time.monotonic()
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return True, data

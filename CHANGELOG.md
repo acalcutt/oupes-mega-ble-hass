@@ -1,3 +1,17 @@
+## 2.0.4 - 2026-12-04
+
+* `reconnects` now means every re-establishment, and `disconnects` is counted explicitly. Until now
+  `reconnects` was only incremented in the BLE error path, so a radio move, a proxy reboot or a
+  dongle death left it at 0 while the link was actually churning - a file reading
+  "connects 40, reconnects 0" would look healthy after 39 drops. Measured need: a 2026-12-04 probe
+  saw the station re-choose its radio twice with `reconnects` stuck at 0.
+* `reconnects` is derived from `connects` rather than incremented by hand, so it cannot drift out of
+  sync with the connect count.
+* `link_uptime_s` is reported, so "up for 4 s" and "up for 9 h" are distinguishable in one line.
+* Known imprecision, stated rather than hidden: a connection that aborts before notification
+  subscription succeeds does not fire the disconnect callback, so right after a restart
+  `connects - disconnects` can briefly exceed 1. Steady-state churn detection is unaffected.
+
 ## 2.0.3 - 2026-12-04
 
 * Diagnostics carry link telemetry: connected state, connects/reconnects, keepalive cycles,
