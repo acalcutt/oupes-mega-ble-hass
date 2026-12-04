@@ -247,6 +247,26 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self._settings_query_pkts: list[bytes] = (
             build_query_commands(supported_dpids) if supported_dpids else []
         )
+        # Link telemetry, so a diagnostics download can answer the questions a maintainer
+        # otherwise has to ask for: is the link up, is anything arriving, is what arrives
+        # parseable. Measured need 2026-12-04 - a report showed 39 silent entities and the file
+        # could not say whether the station was silent, unparseable or disconnected.
+        # Plain ints/counters only: no payloads, nothing that identifies the owner.
+        self.link_stats: dict = {
+            "connected": False,
+            "connects": 0,
+            "reconnects": 0,
+            "keepalives": 0,
+            "notifications": 0,
+            "bytes_rx": 0,
+            "sequences_parsed": 0,
+            "sequences_empty": 0,
+            "values_applied": 0,
+            "opcodes": {},
+            "last_error": "",
+            "last_notification_ago_s": None,
+        }
+        self._last_notification: float | None = None
         self._debug_attrs = debug_attrs
         self._debug_raw = debug_raw
         self._runtime_max_minutes = runtime_max_minutes
@@ -697,6 +717,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except asyncio.CancelledError:
                 return
             except Exception as exc:  # noqa: BLE001
+                self.link_stats["connected"] = False
+                self.link_stats["reconnects"] += 1
+                self.link_stats["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
                 _LOGGER.warning(
                     "Continuous BLE error for %s: %s — reconnecting in %ds",
                     self.address, exc, _RECONNECT_DELAY,
@@ -714,6 +737,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
         def on_disconnect(_client: BleakClient) -> None:
             _LOGGER.debug("Continuous connection: %s disconnected", self.address)
+            self.link_stats["connected"] = False
             disconnected_event.set()
 
         c_rolling_soc: list[int] = [-1]
@@ -833,6 +857,11 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
             parsed = parse_packet_sequence(c_pkt_buf, packed_certain=self.packed_certain)
             if parsed:
+                self.link_stats["sequences_parsed"] += 1
+                self.link_stats["values_applied"] += len(parsed)
+            else:
+                self.link_stats["sequences_empty"] += 1
+            if parsed:
                 _apply_parsed(parsed)
                 # Data landed: get it to HA now (throttled), not on the next tick.
                 _request_live_push()
@@ -848,6 +877,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         def notification_handler(_sender: int, raw: bytearray) -> None:
             if len(raw) < 2:
                 return
+            st = self.link_stats
+            st["notifications"] += 1
+            st["bytes_rx"] += len(raw)
+            st["last_notification_ago_s"] = 0
+            self._last_notification = _time.monotonic()
+            label = self._classify_packet(raw)[0]
+            st["opcodes"][label] = st["opcodes"].get(label, 0) + 1
             self.note_refusal(bytes(raw))
             pkt_sn = raw[1]
             pkt_index = pkt_sn & 0x7F
@@ -891,6 +927,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
 
             await client.start_notify(NOTIFY_CHAR_UUID, notification_handler)
+            self.link_stats["connected"] = True
+            self.link_stats["connects"] += 1
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return
@@ -948,6 +986,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 # mostly finds the throttle closed and does nothing, which is
                 # correct: it remains the safety net that publishes even if the
                 # station ever answers a keepalive without notifying.
+                self.link_stats["keepalives"] += 1
                 _push_snapshot()
 
                 try:
@@ -1103,6 +1142,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         def notification_handler(_sender: int, raw: bytearray) -> None:
             if len(raw) < 2:
                 return
+            st = self.link_stats
+            st["notifications"] += 1
+            st["bytes_rx"] += len(raw)
+            st["last_notification_ago_s"] = 0
+            self._last_notification = _time.monotonic()
+            label = self._classify_packet(raw)[0]
+            st["opcodes"][label] = st["opcodes"].get(label, 0) + 1
             self.note_refusal(bytes(raw))
             pkt_sn = raw[1]
             pkt_index = pkt_sn & 0x7F
@@ -1147,6 +1193,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
             # -- Step 2: subscribe to notifications -----------------------
             await client.start_notify(NOTIFY_CHAR_UUID, notification_handler)
+            self.link_stats["connected"] = True
+            self.link_stats["connects"] += 1
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return True, data

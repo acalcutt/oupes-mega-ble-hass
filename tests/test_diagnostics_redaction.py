@@ -154,3 +154,52 @@ def test_attributes_are_included_and_carry_no_identity():
     assert attrs["external_battery_slots"] == {"1": ["charge"], "2": ["charge"]}
     text = repr(payload)
     assert UID not in text and KEY not in text
+
+
+def test_hardware_ids_keep_the_vendor_prefix_only():
+    """A public issue gets the OUI, not the station's full address.
+
+    Not a credential (claiming needs the user id/key pair), but a stable identifier that names the
+    owner's radios; maintainers identify a case from product id + BLE name + attribute map.
+    """
+    payload = _export({"user_id": 24680, "device_key": KEY})
+    entry_data = payload["entry"]["data"]
+    assert entry_data["address"] == "C0:5D:89:xx:xx:xx"
+    text = repr(payload)
+    assert ADDRESS not in text
+    assert "3E:B3:72" not in text
+    assert diagnostics._mask_hardware("933ea02c9ec425e46906") == "933ea0**************"
+    assert diagnostics._mask_hardware("") == ""
+
+
+class _LinkCoordinator(_Coordinator):
+    link_stats = {
+        "connected": True, "connects": 1, "reconnects": 0, "keepalives": 7,
+        "notifications": 34, "bytes_rx": 1972, "sequences_parsed": 12,
+        "sequences_empty": 3, "values_applied": 88, "opcodes": {"cmd1": 20, "cmd2_resp": 14},
+        "last_error": "", "last_notification_ago_s": None,
+    }
+
+
+class _LinkHass:
+    data = {"oupes_mega_ble": {"abc123": _LinkCoordinator()}}
+
+
+def test_connection_telemetry_is_reported():
+    """"Connected but silent" and "dropping the link" must not look the same in a report.
+
+    Measured need 2026-12-04: a diagnostics file showed 39 silent entities and could not say
+    whether the station was silent, unparseable or disconnected.
+    """
+    payload = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(
+            _LinkHass(), Entry({"user_id": 24680, "device_key": KEY})
+        )
+    )
+    link = payload["connection"]
+    assert link["connected"] is True
+    assert link["notifications"] == 34
+    assert link["opcodes"] == {"cmd1": 20, "cmd2_resp": 14}
+    assert link["sequences_parsed"] == 12
+    text = repr(payload)
+    assert UID not in text and KEY not in text

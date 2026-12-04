@@ -28,6 +28,27 @@ from .const import (
 )
 
 REDACTED = "**redacted**"
+
+
+def _mask_hardware(value: object) -> str:
+    """Keep the vendor part of a hardware id, mask the rest.
+
+    The station address (and the device_id derived from it) is not a credential - claiming needs
+    the user id/key pair, which is redacted separately - but it is a stable identifier that names
+    the owner's radios in a public issue. Maintainers do not need the full value: product id, BLE
+    name and the attribute map are what identify a case. So keep the OUI and mask the tail.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if ":" in text:  # MAC / Bluetooth address: C0:5D:89:xx:xx:xx
+        parts = text.split(":")
+        if len(parts) >= 6:
+            return ":".join(parts[:3] + ["xx"] * (len(parts) - 3))
+        return text[:4] + "xx" * max(0, len(parts) - 1)
+    if len(text) > 6:  # bare hex device id: 933ea0********
+        return text[:6] + "*" * (len(text) - 6)
+    return text
 _SECRET_KEYS = (CONF_USER_ID, CONF_OPEN_ID, CONF_DEVICE_KEY)
 
 
@@ -65,6 +86,15 @@ async def async_get_config_entry_diagnostics(
     seen_other = sorted(k for k in since if isinstance(k, str))
     polls_seen = getattr(coordinator, "polls_seen", 0)
 
+    # Link telemetry: the questions a maintainer otherwise has to ask for. "Connected but silent",
+    # "arriving and not parseable" and "dropping the link" all look identical from the entity list.
+    stats = dict(getattr(coordinator, "link_stats", None) or {})
+    last_rx = getattr(coordinator, "_last_notification", None)
+    if last_rx is not None:
+        import time as _time
+
+        stats["last_notification_ago_s"] = round(_time.monotonic() - last_rx, 1)
+
     registry = er.async_get(hass)
     silent = sorted(
         f"{entity.entity_id}={(hass.states.get(entity.entity_id).state if hass.states.get(entity.entity_id) else 'missing')}"
@@ -80,10 +110,10 @@ async def async_get_config_entry_diagnostics(
             "version": entry.version,
             "state": str(entry.state),
             "data": {
-                CONF_ADDRESS: data.get(CONF_ADDRESS),
+                CONF_ADDRESS: _mask_hardware(data.get(CONF_ADDRESS)),
                 CONF_NAME: data.get(CONF_NAME),
                 CONF_PRODUCT_ID: data.get(CONF_PRODUCT_ID),
-                CONF_DEVICE_ID: data.get(CONF_DEVICE_ID),
+                CONF_DEVICE_ID: _mask_hardware(data.get(CONF_DEVICE_ID)),
             },
         },
         "options": {
@@ -117,6 +147,7 @@ async def async_get_config_entry_diagnostics(
                 for slot, v in sorted((ext or {}).items(), key=lambda kv: str(kv[0]))
             },
         },
+        "connection": stats,
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),
             "user_id": REDACTED if raw_uid else "",
