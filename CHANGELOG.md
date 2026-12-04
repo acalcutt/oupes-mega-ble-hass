@@ -1,3 +1,33 @@
+## 2.0.0 - 2026-12-04
+
+**Pair a station without the Cleanergy app.** Everything below was measured on a Guardian 6000 V2
+(`WP`, `95haDY`, firmware 1.2.0) on 2026-12-03/04; the claim sequence, the 187-byte AUTH and the
+task field map are single-unit evidence and are unverified on other families.
+
+* **Claim without the vendor app.** The app's 26-frame sequence is reproduced exactly - two hello
+  packets, a nine-chunk claim, the 153-byte AUTH a claim uses (not the 170-byte form a paired
+  connection uses) and three pokes - and pinned to the capture by
+  `tests/test_claim_app_sequence_capture.py`. A factory-reset station accepted a claim carrying a
+  generated key and no account identity at all. `APP_CLAIM_SEQUENCE` had existed as dead code; it is
+  now wired, which is what made the difference.
+* **Pairing results are truthful.** `PairingResult.REFUSED` covers the station's `03 80 01 01 01`
+  answer, a mid-cycle link drop returns `CONNECTION_FAILED` instead of a blanket `TIMEOUT`, and
+  `SUCCESS` logs which signature produced it. A station that refuses the stored pair now raises a
+  repair issue naming the station instead of leaving 60+ entities `unavailable` with no explanation.
+* **Read-only cloud mirror, opt-in.** Firmware version, firmware-update availability and the
+  account's scheduled-task list, refreshed every 30 minutes. The account credentials are stored only
+  when `remember_cloud_login` is enabled, and the session is *refreshed* rather than re-created -
+  the old pattern logged the owner out of the vendor app on every poll.
+* **Entity identity survives a re-add.** `unique_id` is keyed on the station's MAC instead of the
+  config entry id, with a one-time in-place migration for existing installs. Recovery for a broken
+  station is **Reconfigure**, never remove-and-re-add: that path renamed 116 entities and broke 112
+  references in one measured case, because entity ids are built from the device name.
+* **WiFi frame decoded, not yet used.** `build_wifi_payload()` reproduces the app's `0xA3`
+  provisioning frame (SSID at offset 2, PSK at 34); the two trailing fields are unidentified, so it
+  is dormant rather than guessed.
+* Tests: 476 pass, including 5 for the identity migration and 2 that fail the build if the tree
+  moves past a tag without a version bump.
+
 ## 1.4.41 - 2026-12-02
 
 * **Entities for fields the firmware never sends are no longer created at all.** A new model used to
