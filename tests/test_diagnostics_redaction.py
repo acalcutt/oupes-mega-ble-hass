@@ -236,3 +236,34 @@ def test_reconnects_counts_every_reestablishment_not_only_errors():
     assert link["connects"] == 9
     assert link["reconnects"] == 8          # derived, not the stale 0 the coordinator held
     assert link["disconnects"] == 8
+
+
+def test_silent_station_is_named_in_one_field():
+    """connects > 0 with 0 notifications is the "link up, station mute" case from issue #16."""
+    class _Silent(_Coordinator):
+        link_stats = {
+            "connected": False, "connects": 2, "reconnects": 0, "keepalives": 2,
+            "disconnects": 1, "notifications": 0, "bytes_rx": 0, "sequences_parsed": 0,
+            "sequences_empty": 0, "values_applied": 0, "opcodes": {}, "last_error": "",
+            "last_notification_ago_s": None, "link_up_since": None, "link_uptime_s": None,
+        }
+
+    class _SilentHass:
+        data = {"oupes_mega_ble": {"abc123": _Silent()}}
+
+    payload = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(
+            _SilentHass(), Entry({"user_id": 24680, "device_key": KEY})
+        )
+    )
+    link = payload["connection"]
+    assert link["station_silent"] is True
+    assert link["bytes_rx"] == 0
+
+    # and a healthy link must not raise the flag
+    healthy = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(
+            _LinkHass(), Entry({"user_id": 24680, "device_key": KEY})
+        )
+    )
+    assert healthy["connection"]["station_silent"] is False

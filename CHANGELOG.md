@@ -1,3 +1,17 @@
+## 2.0.5 - 2026-12-04
+
+* **Fix: a Mega / TT station is no longer sent Guardian AUTH frames.** `build_init_sequence()`
+  switches to the account-bound `config-net-info` frames whenever an open_id or user_id is present,
+  and this fork mints an identity for every station - upstream only stores a user id when the user
+  types one on the WP path. A `TT` install therefore had AUTH frames written to it on every connect.
+  Reported shape (issue #16, Mega 1, product `O44A5o`): link accepted, keepalives sent,
+  `notifications 0`, `bytes_rx 0`, link dropped, no BLE error - silence rather than a decode
+  failure. The gate now lives at construction: only the `guardian` series passes an identity
+  through. Existing entries are fixed by upgrading; no re-add is required.
+* A silent link is now named instead of looking healthy: one WARNING per connection once three
+  keepalives have gone out with zero bytes received, and `connection.station_silent` in diagnostics.
+  This was the failure mode that showed `connected: true`, entities Unknown, and no error anywhere.
+
 ## 2.0.4 - 2026-12-04
 
 * `reconnects` now means every re-establishment, and `disconnects` is counted explicitly. Until now

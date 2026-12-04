@@ -93,6 +93,12 @@ async def async_get_config_entry_diagnostics(
     # reconnects is derived, not counted by hand: every re-establishment after the first one is a
     # reconnect, whether it followed an error or a clean disconnect. Counting it only in the
     # exception path made "connects 40, reconnects 0" read as healthy after 39 drops (2026-12-04).
+    # A station that connects and sends nothing is the failure mode that looks healthy
+    # everywhere else: entities Unknown, no error, link up. Name it.
+    if stats:
+        stats["station_silent"] = bool(
+            int(stats.get("connects") or 0) > 0 and int(stats.get("notifications") or 0) == 0
+        )
     if stats.get("connects") is not None:
         stats["reconnects"] = max(0, int(stats.get("connects") or 0) - 1)
     up_since = getattr(coordinator, "link_stats", {}).get("link_up_since") if coordinator else None
