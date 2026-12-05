@@ -57,6 +57,12 @@ Before **any** tag, push or release: show the commits, the full CHANGELOG entry 
 command, and wait for a GO that names the tag. Ordinary commits to `release` still need a go, but
 are not releases. `docs/RELEASING.md` has the mechanical checklist; the GO is separate.
 
+**Doc-only commits between releases are deliberately left local.** They ride along with the next
+release push; do not push them on their own, even if a task says "sync" or "tidy up". Current
+example: `8b7ec1d` (this file) and `754af35` (`docs/RELEASING.md`), both held from 2026-12-05 on the
+owner's instruction. They live only in this `.git` — the LAN backup skips `.git`, so an unpushed
+commit is as fragile as the disk.
+
 ## Gotchas found the hard way
 
 - `docs/RELEASING.md` says `git push fork ...`, but this machine has **only `origin`** configured.
