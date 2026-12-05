@@ -255,6 +255,10 @@
     "station_refuses_key": {
       "title": "Station refuses this pairing",
       "description": "**{name}** answers every connection with its refusal frame (`03 80 01 01 01`) and then drops the link, so no data can be read. The station is holding a different (user id, key) pair than this entry stores.\n\nMeasured on a Guardian 6000 V2 (2026-12-03): the only thing that fixes this is adding the station again in the Cleanergy app. When added, the app writes its pair to the station and the entry's stored key matches it, so Home Assistant starts reading again within seconds - reload this integration afterwards. No factory reset and no changes to this entry are needed.\n\nThis issue clears itself on the first successful poll."
+    },
+    "report_problem": {
+      "title": "Report an OUPES problem",
+      "description": "You pressed **Report a problem** on **{name}**, so this banner is here to stay until the report is filed.\n\n1. [Open the GitHub issue]({url}) - this station's details are already filled in.\n2. Describe what is wrong in one or two lines.\n3. Attach the diagnostics file: **Settings -> Devices & services -> OUPES -> the entry -> Download diagnostics**. It is already redacted and makes most questions answerable in one round trip.\n\nNothing has been sent anywhere; the issue is only posted when you submit it yourself.\n\nPlain link, copy-paste if the link above does not open: {url}"
     }
   }
 }

@@ -116,6 +116,9 @@ def _install_ha_stubs() -> None:
         RegistryEntryDisabler=types.SimpleNamespace(INTEGRATION="integration"),
     )
     _stub("homeassistant.components.repairs", RepairsFlow=_anything_cls("RepairsFlow"))
+    # button.py imports async_get_integration from homeassistant.loader at module level
+    # (report-button work, 2026-12-05): stub it or importing the platform fails.
+    _stub("homeassistant.loader", async_get_integration=lambda *a, **k: None)
     _stub("homeassistant.data_entry_flow", FlowResult=dict, UnknownFlow=Exception)
     _stub("homeassistant.helpers.device_registry", DeviceInfo=dict)
     _stub(

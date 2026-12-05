@@ -415,10 +415,25 @@ _PRODUCT_SENSOR_NAMES: dict[str, dict[str, str]] = {
 
 # -- Battery module sensors (created dynamically per slot) --------------------
 # Attr 101 carries the slot index; attrs 78/79/80/53/54 carry the per-slot
-# values. Entities are added the first time each slot number appears in
-# coordinator data, so only the slots that actually exist on this unit are
-# ever created in HA. Additional slots appear automatically if more batteries
-# are connected later.
+# values. Entities are added the first time each slot number actually carries
+# data, so only batteries that exist on this unit ever get entities in HA.
+# Additional slots appear automatically if more batteries are connected later.
+#
+# "Carries data" matters, not "exists as a key": the coordinator pre-seeds slot 1
+# as an empty dict to match the current_slot default, so a keys-based check would
+# create the whole External Battery group on units with no expansion pack at all -
+# phantom Unavailable rows (owner, 2026-12-05, on a Mega 1 River report). A slot
+# whose dict is empty has never reported, so it creates nothing.
+
+
+def _slots_with_data(ext_batteries: dict | None) -> set[int]:
+    """Slot numbers whose dict has actually carried telemetry this update.
+
+    Empty dicts are not enough: the coordinator pre-seeds slot 1 as ``{}``, and
+    treating that key as a present battery is what put phantom Unavailable rows
+    on stations with no expansion pack (owner, 2026-12-05).
+    """
+    return {slot for slot, data in (ext_batteries or {}).items() if data}
 
 
 def _slot_descriptions(slot: int) -> list[OUPESSensorDescription]:
@@ -1164,7 +1179,7 @@ async def async_setup_entry(
             # UPS 1200/1800 have no expansion port at all: per-slot entities would be six dead
             # `unavailable` rows (issue #7 follow-up, 2026-12-02).
             return
-        new_slots = set(coordinator.data["ext_batteries"].keys()) - seen_slots
+        new_slots = _slots_with_data(coordinator.data["ext_batteries"]) - seen_slots
         if not new_slots:
             return
         new_entities = [

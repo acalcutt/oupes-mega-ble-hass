@@ -49,3 +49,74 @@ def test_diagnostics_lists_the_silent_entities():
     diag = (ROOT / "diagnostics.py").read_text(encoding="utf-8")
     assert "entities_not_reporting" in diag
     assert "async_entries_for_config_entry" in diag
+
+
+def test_issue_body_asks_for_a_vendor_app_screen():
+    """New device families get mapped from the vendor app's own screen; the ask must be in
+    the template so nobody has to request it mid-thread, and it must say it is read-only."""
+    assert "vendor app's device page" in SRC
+    assert "read-only" in SRC
+
+
+def test_state_snapshot_never_renders_attributes():
+    """The snapshot is ids/states only: attributes can carry anything a platform stored,
+    and the issue body is public the moment the user clicks."""
+    assert "_state_snapshot(" in SRC
+    snap = SRC[SRC.index("def _state_snapshot"):SRC.index("async def async_setup_entry")]
+    assert "state.attributes" not in snap
+    assert "state.state" in snap
+
+
+def test_pressing_the_button_also_raises_a_repair_issue():
+    """The report path must be findable without hunting through a 30-row controls list:
+    pressing the button pops a banner on the integration page (Settings -> Repairs).
+    Guarded here so the banner cannot be dropped by accident."""
+    assert "ir.async_create_issue(" in SRC
+    assert 'f"report_problem_{self._entry.entry_id}"' in SRC
+    assert 'translation_key="report_problem"' in SRC
+    strings = (ROOT / "strings.json")
+    import json
+
+    data = json.loads(strings.read_text(encoding="utf-8"))
+    assert "report_problem" in data["issues"], "strings.json must carry the issue translation"
+    en = json.loads((ROOT / "translations" / "en.json").read_text(encoding="utf-8"))
+    assert "report_problem" in en["issues"], "en.json must carry the issue translation"
+
+
+def test_repeat_reports_are_pointed_at_existing_issues():
+    """A user who already created an issue must be steered to comment on it, not to
+    mint a duplicate (owner, 2026-12-05). Every report path carries the search."""
+    assert "_search_url" in SRC
+    assert "### Before you submit" in SRC, "body must lead with the duplicate check"
+    assert "Already reported this station?" in SRC
+    from custom_components.oupes_mega_ble import button as B
+
+    url = B._search_url("aa:bb:cc:dd:11:22")
+    assert url.startswith("https://github.com/bandit8623/oupes-mega-ble-hass/issues?q=")
+    assert "is%3Aissue" in url and "11%3A22" in url
+
+
+def test_report_url_is_bounded():
+    """GitHub rejects "new issue" URLs over ~8 KB with "Your request URL is too long"
+    (measured 2026-12-05 on a 73-entity station). The snapshot must be trimmed to a
+    budget, and the trim loop must measure the body it actually ships - the omission
+    note counts too, or it pushes the URL back over the limit."""
+    assert "URL_BUDGET" in SRC
+    assert "def _fits(" in SRC, "the trim loop must measure the final body, omission note included"
+    assert "while kept and not _fits(kept):" in SRC
+
+
+def test_report_url_also_reachable_as_plain_text():
+    """A markdown link is the only path through the notification toast; if the frontend
+    eats it (owner reported clicking doing nothing, 2026-12-05), the raw URL must still
+    be copy-pasteable from the notification and from the repair issue."""
+    assert "copy-paste if the above does not open: {url}" in SRC
+    # The notification message is plain Python string concatenation: a fragment that
+    # mentions {url} without the f-prefix ships the literal placeholder (this is the
+    # bug that made "clicking does nothing" true for every user, 2026-12-05).
+    assert 'f"Nothing has been sent anywhere' in SRC
+    assert 'f"Plain link, copy-paste if the above does not open: {url}"' in SRC
+    import json
+
+    en = json.loads((ROOT / "translations" / "en.json").read_text(encoding="utf-8"))
+    assert "Plain link, copy-paste" in en["issues"]["report_problem"]["description"]
