@@ -195,3 +195,24 @@ def test_query_set_matches_the_ble_attribute_ids():
     unknown = asked - set(ATTR_MAP)
     assert not unknown, f"the TCP path asks for attributes this integration cannot map: {unknown}"
     assert T.REQUIRED_ATTRS <= asked
+
+
+def test_the_menu_steers_by_capability_not_by_model_list():
+    """The add menu must not promise compatibility we have not measured.
+
+    Measured 2026-12-05: TCP is proven on the Mega family (a second integration works there) and
+    unverified on Guardian/WP (nothing listens on 5555 on the bench LAN). A "Mega 1 and Mega 2
+    only" label would read as "Guardian unsupported over TCP" - a claim we cannot make - and would
+    break the moment a firmware differs.
+    """
+    import json
+
+    for name in ("strings.json", "translations/en.json"):
+        doc = json.loads((ROOT / name).read_text(encoding="utf-8"))
+        menu = doc["config"]["step"]["user"]["menu_options"]
+        assert "Mega family" in menu["tcp"]
+        assert "5555" in menu["tcp"]
+        assert "Guardian" in menu["ble"]
+        for label in menu.values():
+            for digit in ("Mega 1", "Mega 2", "only"):
+                assert digit not in label, f"{name}: label promises {digit!r}: {label}"

@@ -1,3 +1,16 @@
+## 2.0.9 - 2026-12-05
+
+* Renamed to **OUPES Battery Systems**. The old label ("OUPES Guardian 6000 V2 BLE") was set when
+  this fork only claimed the Guardian, and it has been wrong for a while: the integration also
+  drives the Mega family, the UPS family and expansion packs, and now speaks two transports. Display
+  name only - the domain stays `oupes_mega_ble`, so entity ids, unique ids and automations are
+  untouched.
+* The add flow's second choice is now labelled **LAN (TCP port 5555)**, and says which family it is
+  proven on and that the port must be reachable. Labelled by capability rather than by a model list:
+  TCP is proven on the Mega family and unverified on Guardian / D5 V2, and a model list would promise
+  something we have not measured. A guard test fails if the label ever names individual models.
+* The options dialog title is now plain "OUPES Options" instead of naming one build.
+
 ## 2.0.8 - 2026-12-05
 
 * **Local-network (TCP) transport**, offered as a second choice when adding a station. The station

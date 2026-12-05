@@ -2,7 +2,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "OUPES Options — Guardian 6000 V2 build",
+        "title": "OUPES Options",
         "data": {
           "device_key": "Device Key",
           "continuous_connection": "Continuous BLE connection",
@@ -57,8 +57,8 @@
       "user": {
         "title": "Add an OUPES station",
         "menu_options": {
-          "ble": "Bluetooth (BLE) — the original connection method",
-          "tcp": "Local network (TCP port 5555)"
+          "ble": "Bluetooth (BLE) — all stations; required for Guardian / D5 V2",
+          "tcp": "LAN (TCP port 5555) — Mega family"
         }
       },
       "bluetooth_confirm": {
@@ -209,8 +209,8 @@
         }
       },
       "tcp": {
-        "title": "Local network (TCP)",
-        "description": "Read the station over your own network instead of Bluetooth.\n\nThe station runs a small server on port 5555 (usually) which answers with the same measurements the Bluetooth path does. Two things are needed from the vendor cloud record: the **device id** and the **device key** — the same pair another integration asks for.\n\nClose the Cleanergy app while Home Assistant is polling: the station serves one client at a time.",
+        "title": "LAN (TCP)",
+        "description": "Read the station over your own network instead of Bluetooth.\n\nThe station runs a small server on port 5555 (usually) which answers with the same measurements the Bluetooth path does. Two things are needed from the vendor cloud record: the **device id** and the **device key** — the same pair another integration asks for.\n\nClose the Cleanergy app while Home Assistant is polling: the station serves one client at a time. The port must be reachable from Home Assistant (same network, or routed over a VPN).",
         "data": {
           "tcp_host": "IP address or hostname",
           "tcp_port": "TCP port",

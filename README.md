@@ -1,8 +1,12 @@
-# OUPES Guardian 6000 V2 & Mega BLE — Home Assistant Integration
+# OUPES Battery Systems — Home Assistant Integration
 
-Custom Home Assistant integration for **OUPES Guardian** and **OUPES Mega**
-power stations over **Bluetooth (BLE)** — fully local, no cloud dependency
-required. This build is maintained and tested against the
+Custom Home Assistant integration for OUPES battery systems: power stations
+(**Mega**, **Guardian**, **D5 V2**, **Exodus**, **LP**), the **UPS** family, and
+expansion battery packs read through their host station. Fully local — no cloud
+dependency required.
+
+Two transports: **Bluetooth (BLE)**, and **LAN (TCP port 5555)** where the unit
+answers on your network. This build is maintained and tested against the
 **Guardian 6000 V2**.
 
 > **About this repository.** This is a maintained fork of
