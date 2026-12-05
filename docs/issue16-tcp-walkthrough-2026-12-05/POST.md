@@ -6,8 +6,8 @@ The Bluetooth side of your units is what is stuck (the untagged frames we have b
 not the stations.
 
 So 2.0.8 adds that second channel to this integration. It is a choice when you add a station:
-**Bluetooth** stays the default and nothing about your existing entries changes; **Local network
-(TCP)** reads the same measurements over port 5555 instead.
+**Bluetooth** stays the default and nothing about your existing entries changes; **LAN (TCP)** reads
+the same measurements over port 5555 instead.
 
 Everything else works unchanged — same sensors, same units, same names. The values arrive keyed by
 the same attribute numbers the Bluetooth protocol uses (battery %, AC output W, solar W, runtime,
@@ -32,7 +32,7 @@ temperature), which is why no entity had to be rewritten for this.
 
    <img src="tcp-1-menu.png" width="720">
 
-2. Choose **Local network (TCP)**. The form asks for host, port, device id, device key, a name and,
+2. Choose **LAN (TCP port 5555)**. The form asks for host, port, device id, device key, a name and,
    optionally, the product id:
 
    <img src="tcp-2-form.png" width="720">
