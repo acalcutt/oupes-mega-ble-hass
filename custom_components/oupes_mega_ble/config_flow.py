@@ -50,9 +50,15 @@ from .cloud_identity import (
 )
 from .local_identity import minted_identity
 from .cloud_api import async_cloud_login, async_fetch_device_key
+from .tcp_transport import (
+    OupesTcpAuthError,
+    OupesTcpError,
+    async_poll as async_tcp_poll,
+)
 from .const import (
     ATTR78_RUNTIME_MAX,
     CONF_ADDRESS,
+    CONF_CLAIM_ON_CONNECT,
     CONF_CLOUD_EMAIL,
     CONF_CLOUD_PASSWORD,
     CONF_CODE_SAVED,
@@ -61,16 +67,22 @@ from .const import (
     CONF_DEBUG_RAW,
     CONF_DEVICE_ID,
     CONF_DEVICE_KEY,
+    CONF_FORCE_IDENTITY,
     CONF_IDENTITY_SOURCE,
     CONF_LIVE_PUSH_INTERVAL,
     CONF_NAME,
     CONF_OPEN_ID,
     CONF_POLL_INTERVAL,
+    CONF_POKE_KEEPALIVE,
     CONF_PRODUCT_ID,
     CONF_REMEMBER_CLOUD,
     CONF_RUNTIME_MAX,
     CONF_STALE_TIMEOUT,
+    CONF_TCP_HOST,
+    CONF_TCP_PORT,
+    CONF_TRANSPORT,
     CONF_USER_ID,
+    DEFAULT_TCP_PORT,
     DOMAIN,
     LIVE_PUSH_MIN_INTERVAL,
     IDENTITY_SOURCE_CLOUD,
@@ -79,6 +91,9 @@ from .const import (
     IDENTITY_SOURCE_MANUAL,
     STALE_TIMEOUT,
     UPDATE_INTERVAL,
+    EXPERIMENTAL_GATES,
+    TRANSPORT_BLE,
+    TRANSPORT_TCP,
     series_from_product_id,
 )
 from .protocol import derive_device_key
@@ -310,6 +325,12 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._name: str | None = None
         self._device_id: str | None = None
         self._product_id: str | None = None
+        # Local-network (TCP) fields, kept here so a failed probe re-renders with what the
+        # person typed instead of an empty form.
+        self._tcp_host: str | None = None
+        self._tcp_port: int | None = None
+        self._tcp_device_id: str | None = None
+        self._tcp_device_key: str | None = None
         self._pairing_key: str | None = None
         self._pairing_task: asyncio.Task | None = None
         self._pairing_error: str | None = None
@@ -382,6 +403,135 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """Entry point: pick the channel the station answers on.
+
+        Two transports exist because the station exposes two independent ones (owner,
+        2026-12-05): BLE, which this integration has always used, and the station's own TCP
+        server, which a second integration proved works on the Mega family where BLE can sit
+        in a state that parses to nothing (issue #16). Entries created before this existed
+        are unaffected: they carry no transport key and resolve to BLE.
+        """
+        if user_input is not None:
+            if user_input.get("path") == TRANSPORT_TCP:
+                return await self.async_step_tcp()
+            return await self.async_step_ble_manual()
+
+        return self.async_show_menu(
+            step_id="user",
+            menu_options=[TRANSPORT_BLE, TRANSPORT_TCP],
+        )
+
+    async def async_step_tcp(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Local-network transport: host, port, and the cloud device credentials.
+
+        The probe is a real subscription. It is the only way to tell a wrong key (the
+        station rejects the subscription) from a wrong address (nothing listens), and
+        those two need different fixes, so the form reports them separately.
+        """
+        errors: dict[str, str] = {}
+        defaults = {
+            CONF_TCP_HOST: str(self._tcp_host or ""),
+            CONF_TCP_PORT: int(self._tcp_port or DEFAULT_TCP_PORT),
+            CONF_DEVICE_ID: str(self._tcp_device_id or ""),
+            CONF_DEVICE_KEY: str(self._tcp_device_key or ""),
+            CONF_NAME: str(self._name or "OUPES Power Station"),
+            CONF_PRODUCT_ID: str(self._product_id or ""),
+        }
+
+        if user_input is not None:
+            host = str(user_input.get(CONF_TCP_HOST, "") or "").strip()
+            try:
+                port = int(user_input.get(CONF_TCP_PORT, DEFAULT_TCP_PORT))
+            except (TypeError, ValueError):
+                port = -1
+            device_id = str(user_input.get(CONF_DEVICE_ID, "") or "").strip()
+            device_key = str(user_input.get(CONF_DEVICE_KEY, "") or "").strip()
+            name = str(user_input.get(CONF_NAME, "") or "").strip()
+            product_id = str(user_input.get(CONF_PRODUCT_ID, "") or "").strip()
+
+            self._tcp_host = host
+            self._tcp_port = port
+            self._tcp_device_id = device_id
+            self._tcp_device_key = device_key
+            if name:
+                self._name = name
+            if product_id:
+                self._product_id = product_id
+
+            if not host:
+                errors[CONF_TCP_HOST] = "tcp_host_required"
+            if not (0 < port < 65536):
+                errors[CONF_TCP_PORT] = "tcp_port_invalid"
+            if not device_id:
+                errors[CONF_DEVICE_ID] = "tcp_device_id_required"
+            if not device_key:
+                errors[CONF_DEVICE_KEY] = "tcp_device_key_required"
+
+            if not errors:
+                try:
+                    await async_tcp_poll(host, port, device_id, device_key)
+                except OupesTcpAuthError:
+                    errors["base"] = "tcp_rejected"
+                except OupesTcpError:
+                    errors["base"] = "tcp_cannot_connect"
+
+            if not errors:
+                # The address is the entry's identity: unique_id, entity uid and the
+                # coordinator name all derive from it. A station's device_id is stable
+                # and unique, where a host may be a DHCP lease, so the device id is what
+                # the entry is keyed by - changing the IP later keeps every entity.
+                address = f"{TRANSPORT_TCP}:{device_id}"
+                await self.async_set_unique_id(address)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=self._name or "OUPES Power Station",
+                    data={
+                        CONF_TRANSPORT: TRANSPORT_TCP,
+                        CONF_ADDRESS: address,
+                        CONF_NAME: self._name or "OUPES Power Station",
+                        CONF_DEVICE_ID: device_id,
+                        CONF_DEVICE_KEY: device_key,
+                        CONF_TCP_HOST: host,
+                        CONF_TCP_PORT: port,
+                        CONF_PRODUCT_ID: product_id,
+                    },
+                    options={CONF_POLL_INTERVAL: 30},
+                )
+
+        return self.async_show_form(
+            step_id="tcp",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_TCP_HOST, default=defaults[CONF_TCP_HOST]): str,
+                    vol.Required(
+                        CONF_TCP_PORT, default=defaults[CONF_TCP_PORT]
+                    ): NumberSelector(NumberSelectorConfig(
+                        min=1, max=65535, step=1, mode=NumberSelectorMode.BOX,
+                    )),
+                    vol.Required(
+                        CONF_DEVICE_ID, default=defaults[CONF_DEVICE_ID]
+                    ): str,
+                    # Plain text, not a masked field: this theme draws password inputs as a
+                    # bare underline that reads as "no field at all" (owner, 2026-12-05), and
+                    # the BLE path shows the same key in clear. It is a station credential,
+                    # not the account password.
+                    vol.Required(
+                        CONF_DEVICE_KEY, default=defaults[CONF_DEVICE_KEY]
+                    ): str,
+                    vol.Required(CONF_NAME, default=defaults[CONF_NAME]): str,
+                    vol.Optional(
+                        CONF_PRODUCT_ID, default=defaults[CONF_PRODUCT_ID]
+                    ): str,
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_ble_manual(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
         """User-initiated config flow (manual MAC entry)."""
         errors: dict[str, str] = {}
 
@@ -420,7 +570,9 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         ) or "OUPES Power Station"
 
         return self.async_show_form(
-            step_id="user",
+            # Its own step id since 2026-12-05: the Bluetooth form moved one level down, behind
+            # the transport menu, so "user" is now the menu itself.
+            step_id="ble_manual",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_ADDRESS, default=suggested_address): str,
@@ -1474,6 +1626,9 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                 )
                 opts[CONF_DEBUG_ATTRS] = bool(user_input.get(CONF_DEBUG_ATTRS, False))
                 opts[CONF_DEBUG_RAW] = bool(user_input.get(CONF_DEBUG_RAW, False))
+                # Experimental gates: stored exactly as toggled, default off.
+                for gate in EXPERIMENTAL_GATES:
+                    opts[gate] = bool(user_input.get(gate, False))
                 # Cloud login is stored only when the owner opts in, and only when both
                 # halves were actually typed this time - an empty submit keeps whatever is
                 # already there instead of wiping it by accident.
@@ -1544,6 +1699,21 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                     vol.Required(
                         CONF_DEBUG_RAW,
                         default=self._entry.options.get(CONF_DEBUG_RAW, False),
+                    ): bool,
+                    # Experimental gates (owner, 2026-12-05): independent switches,
+                    # default off, for field-testing what flips a station from the
+                    # untagged broadcast to tagged unicast frames.
+                    vol.Optional(
+                        CONF_CLAIM_ON_CONNECT,
+                        default=self._entry.options.get(CONF_CLAIM_ON_CONNECT, False),
+                    ): bool,
+                    vol.Optional(
+                        CONF_FORCE_IDENTITY,
+                        default=self._entry.options.get(CONF_FORCE_IDENTITY, False),
+                    ): bool,
+                    vol.Optional(
+                        CONF_POKE_KEEPALIVE,
+                        default=self._entry.options.get(CONF_POKE_KEEPALIVE, False),
                     ): bool,
                     # Transient: used for one cloud request and dropped before the
                     # options are written. Kept at the end of the form so the two

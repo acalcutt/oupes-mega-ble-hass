@@ -31,9 +31,16 @@ from .cloud_api import (
 from .cloud_parse import ota_is_newer, parse_ota_manifest, parse_timing_list, timing_summary
 from .const import (
     ATTR78_RUNTIME_MAX,
+    CONF_CLAIM_ON_CONNECT,
     CONF_CLOUD_EMAIL,
     CONF_CLOUD_PASSWORD,
+    CONF_DEVICE_KEY,
+    CONF_FORCE_IDENTITY,
+    CONF_POKE_KEEPALIVE,
     CONF_REMEMBER_CLOUD,
+    DEFAULT_TCP_PORT,
+    TRANSPORT_BLE,
+    TRANSPORT_TCP,
     DOMAIN,
     LIVE_PUSH_MIN_INTERVAL,
     MAX_ATTEMPTS,
@@ -42,6 +49,15 @@ from .const import (
     model_name_from_product_id,
     series_from_product_id,
     series_wants_identity,
+)
+from .claim_seq import (
+    POKE_KEEPALIVE,
+    POKE_KEEPALIVE_FIRST,
+    build_app_claim_sequence,
+)
+from .tcp_transport import (
+    OupesTcpAuthError,
+    async_poll as async_tcp_poll,
 )
 from .protocol import (
     build_init_sequence,
@@ -134,6 +150,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         runtime_max_minutes: int = ATTR78_RUNTIME_MAX,
         entry_id: str = "",
         entry=None,
+        transport: str = TRANSPORT_BLE,
+        tcp_host: str = "",
+        tcp_port: int = DEFAULT_TCP_PORT,
+        device_id: str = "",
     ) -> None:
         effective_interval = timedelta(seconds=poll_interval_seconds)
         super().__init__(
@@ -143,6 +163,16 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             update_interval=effective_interval,
         )
         self.address = address
+        # Kept for both transports: the TCP subscription authenticates with device_key,
+        # and the BLE init sequence builds from it.
+        self.device_key = device_key
+        # Transport (owner, 2026-12-05): "ble" is the original path and the default, so a
+        # stored entry keeps behaving exactly as before. "tcp" talks to the station's own
+        # server instead (see tcp_transport.py) - the same attribute ids, a different wire.
+        self.transport = transport or TRANSPORT_BLE
+        self.tcp_host = tcp_host
+        self.tcp_port = int(tcp_port or DEFAULT_TCP_PORT)
+        self.device_id = device_id
         # Attributes that have appeared at least once, and how many polls have succeeded. Used to
         # retire entities for fields this firmware never sends (see AUTO_RETIRE_AFTER_POLLS).
         self.seen_attrs: set[int] = set()
@@ -195,7 +225,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # Upstream never stores a user id for a TT install because its flow only asks for
         # one on the WP path; this fork mints an identity for every station, so the
         # filter has to live here as well as being absent in the flow.
-        auth_identity = series_wants_identity(self.product_series)
+        auth_identity = series_wants_identity(self.product_series) or bool(
+            self.entry.options.get(CONF_FORCE_IDENTITY, False)
+        )
         self._init_sequence = build_init_sequence(
             device_key,
             open_id=open_id if auth_identity else "",
@@ -514,6 +546,60 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             f"{MAX_ATTEMPTS} attempts"
         )
 
+    async def _async_update_tcp(self) -> OUPESData:
+        """One poll over the station's own TCP server.
+
+        Deliberately small: no GATT dance, no init sequence, no claim, no keepalives. The
+        station is asked for attributes and answers them; everything downstream (entity
+        descriptions, derived sensors, diagnostics) is shared with the BLE path because the
+        attribute ids are the same.
+        """
+        last_exc: Exception | None = None
+        for attempt in range(MAX_ATTEMPTS):
+            if attempt > 0:
+                await asyncio.sleep(3 if attempt < 2 else 6)
+            try:
+                attrs = await async_tcp_poll(
+                    self.tcp_host, self.tcp_port, self.device_id, self.device_key
+                )
+            except OupesTcpAuthError as exc:
+                # A rejected subscription is not transient: retrying just repeats it.
+                raise UpdateFailed(
+                    f"{self.device_name or self.address}: the station rejected the "
+                    f"subscription - device_id or device_key does not match ({exc})"
+                ) from exc
+            except Exception as exc:  # noqa: BLE001 - tcp_transport raises its own types
+                last_exc = exc
+                _LOGGER.debug(
+                    "TCP poll failed on %s:%s (attempt %d/%d): %s",
+                    self.tcp_host, self.tcp_port, attempt + 1, MAX_ATTEMPTS, exc,
+                )
+                continue
+
+            if not attrs:
+                last_exc = UpdateFailed("station answered with no attributes")
+                continue
+            data: OUPESData = {
+                "attrs": dict(attrs),
+                # No slot marker exists on this wire, so no expansion pack can be
+                # attributed to one. Empty rather than guessed: the entity gate only
+                # creates External Battery rows once a slot has carried values.
+                "ext_batteries": {},
+            }
+            self.last_successful_poll = datetime.now()
+            self.refusal_seen = False
+            self._clear_refusal_issue()
+            self._record_soc(data)
+            self._record_energy(data)
+            self._count_soc_rejections(data)
+            self.note_seen_attributes(data)
+            return data
+
+        raise UpdateFailed(
+            f"Could not read {self.device_name or self.address} over TCP "
+            f"({self.tcp_host}:{self.tcp_port}): {last_exc}"
+        )
+
     async def async_refresh_cloud(self) -> None:
         """Refresh the read-only cloud mirror: firmware status and scheduled tasks.
 
@@ -770,6 +856,52 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 )
             await asyncio.sleep(_RECONNECT_DELAY)
 
+    async def _send_experimental_gates(self, client, disconnected_event) -> None:
+        """Experimental gates, all default OFF (owner, 2026-12-05).
+
+        claim_on_connect replays the app's claim sequence with this entry's key:
+        ownership of a station transfers to whoever runs the claim, and an owner is
+        answered with tagged unicast frames instead of the untagged broadcast.
+        poke_keepalive sends the app's poke/keepalive frames once per connect, to
+        test whether the ~28 s link cycle is an idle drop the app avoids.
+        """
+        if disconnected_event.is_set():
+            return
+        if self.entry.options.get(CONF_CLAIM_ON_CONNECT):
+            key = str(
+                self.entry.options.get(CONF_DEVICE_KEY)
+                or self.entry.data.get(CONF_DEVICE_KEY)
+                or ""
+            )
+            for i, pkt in enumerate(build_app_claim_sequence(key)):
+                if disconnected_event.is_set():
+                    return
+                self._note_exchange("tx", f"claim#{i + 1}", len(pkt))
+                try:
+                    await client.write_gatt_char(
+                        WRITE_CHAR_UUID, pkt, response=False
+                    )
+                    await asyncio.sleep(0.01)
+                except BleakError as exc:
+                    _LOGGER.warning(
+                        "Claim packet %d error on %s: %s", i, self.address, exc
+                    )
+        if self.entry.options.get(CONF_POKE_KEEPALIVE):
+            for name, pkt in (
+                ("poke_first", POKE_KEEPALIVE_FIRST),
+                ("poke", POKE_KEEPALIVE),
+            ):
+                if disconnected_event.is_set():
+                    return
+                self._note_exchange("tx", name, len(pkt))
+                try:
+                    await client.write_gatt_char(
+                        WRITE_CHAR_UUID, pkt, response=False
+                    )
+                    await asyncio.sleep(0.01)
+                except BleakError as exc:
+                    _LOGGER.warning("%s error on %s: %s", name, self.address, exc)
+
     async def _connect_continuous(self) -> None:
         """Hold an open BLE connection, pushing data to HA after each keepalive."""
         # Pre-seed attrs that the firmware only sends sporadically so their
@@ -1007,6 +1139,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                         "Init packet %d error (continuous) on %s: %s",
                         i, self.address, exc,
                     )
+
+            await self._send_experimental_gates(client, disconnected_event)
 
             if self._pending_command is not None:
                 cmd = self._pending_command
@@ -1312,6 +1446,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     _LOGGER.warning(
                         "Init packet %d error on %s: %s", i, self.address, exc
                     )
+
+            await self._send_experimental_gates(client, disconnected_event)
 
             # -- Step 3b: send any queued command -------------------------
             if self._pending_command is not None:

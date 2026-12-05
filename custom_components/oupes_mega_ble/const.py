@@ -39,6 +39,20 @@ MAX_ATTEMPTS = 5
 # every station that account paired, not one key per device.
 CONF_DEVICE_KEY = "device_key"
 
+# Transport (owner, 2026-12-05). A station answers on two different channels and they fail
+# independently: BLE (what this integration has always used, with the key dance and the
+# tagged/untagged behaviour) and the station's own TCP server on port 5555, which speaks
+# newline-delimited JSON keyed by the SAME attribute ids this integration already maps.
+# The TCP channel was proven by a second integration working on the Mega family while BLE
+# produced untagged frames that parse to nothing (issue #16, 2026-12-05). Entries default to
+# BLE so nothing existing changes.
+CONF_TRANSPORT = "transport"
+TRANSPORT_BLE = "ble"
+TRANSPORT_TCP = "tcp"
+CONF_TCP_HOST = "tcp_host"
+CONF_TCP_PORT = "tcp_port"
+DEFAULT_TCP_PORT = 5555
+
 # Config entry options - the cloud identity of the station's owner.  Only the
 # firmware family that advertises the BLE name "WP" (Guardian / D5 V2 power
 # stations, e.g. the Guardian 6000 V2) needs these: their AUTH frame embeds the
@@ -60,6 +74,15 @@ CONF_USER_ID = "user_id"
 # accepts nothing the app did not write. Shown once during setup; a repair covers
 # entries that predate this flag.
 CONF_CODE_SAVED = "code_saved"
+
+# Experimental gates (owner, 2026-12-05): per-entry switches, default OFF, for
+# field-testing what makes a station answer tagged unicast frames instead of the
+# untagged broadcast. Each gate is an independent hypothesis and none is on by
+# default; diagnostics record which were on so a report says what was tested.
+CONF_CLAIM_ON_CONNECT = "claim_on_connect"
+CONF_FORCE_IDENTITY = "force_identity"
+CONF_POKE_KEEPALIVE = "poke_keepalive"
+EXPERIMENTAL_GATES = (CONF_CLAIM_ON_CONNECT, CONF_FORCE_IDENTITY, CONF_POKE_KEEPALIVE)
 
 CONF_IDENTITY_SOURCE = "identity_source"
 IDENTITY_SOURCE_LOCAL = "local"

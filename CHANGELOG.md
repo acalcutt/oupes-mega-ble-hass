@@ -1,3 +1,25 @@
+## 2.0.8 - 2026-12-05
+
+* **Local-network (TCP) transport**, offered as a second choice when adding a station. The station
+  runs its own server (port 5555 by default) that answers newline-delimited JSON keyed by the same
+  attribute ids the Bluetooth protocol uses, so every existing entity works unchanged. This exists
+  because the two channels fail independently: on the Mega family in issue #16 the Bluetooth link
+  answers with a status block that parses to nothing while the same station reads fine over TCP
+  (proven by a second integration working there). No existing entry changes: they carry no
+  transport key and resolve to Bluetooth.
+* The report button's notification now carries a real URL. The message was plain string concatenation,
+  so `{url}` shipped literally and every click navigated nowhere; the two placeholder-carrying fragments
+  are f-strings now, pinned by a guard test. The notification and the prefilled body also carry an
+  open-issue search for this station's fingerprint, so a repeat report lands as a comment on the
+  existing issue instead of a duplicate.
+* External-battery entity groups are created only once a slot has actually carried data. The coordinator
+  pre-seeds slot 1 as an empty dict, and creating entities on key presence put phantom Unavailable rows
+  on stations with no expansion packs.
+* Three experimental per-entry switches, default off, for field-testing what flips a station from the
+  untagged broadcast to tagged unicast frames: `claim_on_connect` replays the vendor app's claim
+  sequence with the entry's key, `force_identity` sends identity frames on families that do not use
+  them, `poke_keepalive` sends the app's keepalive frames. Diagnostics record which were on.
+
 ## 2.0.7 - 2026-12-05
 
 * Diagnostics carry `connection.exchange`: the last 24 events of a connection, in order, as

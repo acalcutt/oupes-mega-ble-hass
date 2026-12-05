@@ -148,7 +148,8 @@ def test_coordinator_records_and_throttles_energy_samples():
     body = src[src.index("def _record_energy"):src.index("def _record_energy") + 1200]
     assert "stored_energy_wh(" in body
     assert "< 30.0" in body                          # throttled like _record_soc
-    assert src.count("self._record_energy(data)") == 2  # both push + poll paths
+    # three call sites since 2026-12-05: continuous push, BLE poll, TCP poll
+    assert src.count("self._record_energy(data)") == 3
 
 
 def test_absorption_imported_where_used():
