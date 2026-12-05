@@ -97,5 +97,5 @@ def test_releasing_doc_presents_the_api_verification_step():
     text = RELEASING.read_text(encoding="utf-8")
     assert "releases/latest" in text, \
         "RELEASING.md must include the post-push API verification command"
-    assert "git push fork v" in text, \
+    assert "git push origin v" in text, \
         "RELEASING.md must warn that --follow-tags does not push lightweight tags"
