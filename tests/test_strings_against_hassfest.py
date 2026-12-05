@@ -249,7 +249,7 @@ def test_the_checker_can_fail():
     )
 
     stray = copy.deepcopy(base)
-    stray["config"]["step"]["user"]["data_description"]["not_a_field"] = "desc"
+    stray["config"]["step"]["ble_manual"]["data_description"]["not_a_field"] = "desc"
     _must_reject(
         lambda d: check_data_description_matches_data(d), stray, "data_description with no field"
     )

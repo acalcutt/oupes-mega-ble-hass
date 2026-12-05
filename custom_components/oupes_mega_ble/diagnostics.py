@@ -18,13 +18,18 @@ from homeassistant.helpers import entity_registry as er
 from .const import (
     DOMAIN,
     CONF_ADDRESS,
+    CONF_CLAIM_ON_CONNECT,
     CONF_DEVICE_KEY,
     CONF_DEVICE_ID,
+    CONF_FORCE_IDENTITY,
     CONF_IDENTITY_SOURCE,
     CONF_NAME,
     CONF_OPEN_ID,
+    CONF_POKE_KEEPALIVE,
     CONF_PRODUCT_ID,
+    CONF_TRANSPORT,
     CONF_USER_ID,
+    TRANSPORT_BLE,
 )
 
 REDACTED = "**redacted**"
@@ -130,13 +135,17 @@ async def async_get_config_entry_diagnostics(
                 CONF_NAME: data.get(CONF_NAME),
                 CONF_PRODUCT_ID: data.get(CONF_PRODUCT_ID),
                 CONF_DEVICE_ID: _mask_hardware(data.get(CONF_DEVICE_ID)),
+                # Which channel this entry reads (2026-12-05): the two transports fail in
+                # unrelated ways, so a report that omits this cannot be triaged.
+                CONF_TRANSPORT: data.get(CONF_TRANSPORT) or TRANSPORT_BLE,
             },
         },
         "options": {
             k: v
             for k, v in options.items()
             if k in (CONF_IDENTITY_SOURCE, "continuous_connection", "poll_interval",
-                     "live_push_interval", "stale_timeout", "runtime_max")
+                     "live_push_interval", "stale_timeout", "runtime_max",
+                     CONF_CLAIM_ON_CONNECT, CONF_FORCE_IDENTITY, CONF_POKE_KEEPALIVE)
         },
         "entities_not_reporting": {
             "count": len(silent),

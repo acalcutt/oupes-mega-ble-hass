@@ -30,6 +30,7 @@ from .const import (
     CONF_CONTINUOUS,
     CONF_DEBUG_ATTRS,
     CONF_DEBUG_RAW,
+    CONF_DEVICE_ID,
     CONF_DEVICE_KEY,
     CONF_LIVE_PUSH_INTERVAL,
     CONF_NAME,
@@ -38,10 +39,16 @@ from .const import (
     CONF_PRODUCT_ID,
     CONF_RUNTIME_MAX,
     CONF_STALE_TIMEOUT,
+    CONF_TCP_HOST,
+    CONF_TCP_PORT,
+    CONF_TRANSPORT,
     CONF_USER_ID,
+    DEFAULT_TCP_PORT,
     DOMAIN,
     LIVE_PUSH_MIN_INTERVAL,
     STALE_TIMEOUT,
+    TRANSPORT_BLE,
+    TRANSPORT_TCP,
     UPDATE_INTERVAL,
 )
 from .coordinator import OUPESMegaCoordinator
@@ -63,6 +70,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up OUPES Mega from a config entry."""
     address: str = entry.data[CONF_ADDRESS]
     name: str = entry.data.get(CONF_NAME, "OUPES Mega")
+    # Transport: BLE (default, original) or the station's own TCP server (2026-12-05).
+    transport: str = str(entry.data.get(CONF_TRANSPORT) or TRANSPORT_BLE)
+    tcp_host: str = str(entry.data.get(CONF_TCP_HOST) or "")
+    tcp_port: int = int(entry.data.get(CONF_TCP_PORT) or DEFAULT_TCP_PORT)
+    device_id: str = str(entry.data.get(CONF_DEVICE_ID) or "")
+    is_tcp = transport == TRANSPORT_TCP
 
     continuous: bool = entry.options.get(CONF_CONTINUOUS, True)
     debug_attrs: bool = entry.options.get(CONF_DEBUG_ATTRS, False)
@@ -105,7 +118,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # just to reuse one lookup helper.
     from .config_flow import _extract_product_id_for_address
 
-    product_id = entry.data.get(CONF_PRODUCT_ID, "") or _extract_product_id_for_address(hass, address)
+    product_id = entry.data.get(CONF_PRODUCT_ID, "") or ""
+    if not product_id and not is_tcp:
+        # Only a BLE address can be looked up in the advertisement cache; a TCP
+        # entry's address is a synthetic key, and asking the scanner about it is
+        # just noise.
+        product_id = _extract_product_id_for_address(hass, address)
     if product_id and not entry.data.get(CONF_PRODUCT_ID):
         # Self-heal: persist the learned id so future reloads never depend
         # on the scan cache being warm (owner-hit 2026-10-20: entry paired
@@ -140,6 +158,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         runtime_max_minutes=runtime_max,
         entry_id=entry.entry_id,
         entry=entry,
+        transport=transport,
+        tcp_host=tcp_host,
+        tcp_port=tcp_port,
+        device_id=device_id,
     )
 
     # Read-only cloud mirror (firmware status, scheduled tasks). No-op unless the owner
