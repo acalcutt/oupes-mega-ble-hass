@@ -158,6 +158,18 @@ def model_name_from_product_id(product_id: str | None) -> str:
     return "Power Station"
 
 
+def series_wants_identity(series: str | None) -> bool:
+    """Whether this station family authenticates with an account identity.
+
+    Only the WP family (Guardian / D5 V2) puts a user id inside its AUTH frames. A TT station
+    (Mega family) gets the legacy sequence, and handing it an identity is not harmless: a Mega
+    with a stored user id accepted the connection, answered 0 bytes and dropped it (issue #16,
+    2026-12-04, fixed in 2.0.5). Everything that decides "should this entry carry an identity"
+    goes through here, so the coordinator, the config flow and the tests cannot drift apart.
+    """
+    return (series or "").strip().lower() == "guardian"
+
+
 def series_from_product_id(product_id: str | None) -> str:
     """Return the model series key, or 'unknown' if not in catalog."""
     if product_id and product_id in MODEL_CATALOG:

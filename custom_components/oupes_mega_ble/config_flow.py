@@ -804,7 +804,13 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._device_id,
                     self._address,
                 )
-                if identity is not None and identity.ok:
+                # A TT station does not use an identity, so it must not be given one just
+                # because the account knows it - that was the shape behind issue #16, where a
+                # Mega carried a derived identity it never needed.
+                wants_identity = series_wants_identity(
+                    series_from_product_id(self._product_id)
+                ) or _is_guardian_series(self._advertised_name, self._product_id)
+                if identity is not None and identity.ok and wants_identity:
                     self._identity_open_id = identity.open_id or ""
                     self._identity_user_id = int(identity.user_id or 0)
                     self._identity_source = IDENTITY_SOURCE_CLOUD
@@ -814,7 +820,7 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._pairing_key = key
                     return await self._maybe_identity("connection_settings")
 
-                if identity is not None and identity.ok:
+                if identity is not None and identity.ok and wants_identity:
                     # The cloud record stores the family tag ("WP") in device_key
                     # instead of a real key on this firmware - measured on three
                     # accounts, never a key. That used to mean falling back to a
