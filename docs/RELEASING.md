@@ -15,7 +15,8 @@ manual GitHub step to forget. There is still an order to get right locally:
 
 ## 1. Prepare
 
-- [ ] `py -m pytest tests/ -q` - all green (currently 177).
+- [ ] `py -m pytest tests/ -q` - all green (489 collected on 2026-12-05; the count
+      grows as tests are added - re-measure with `--collect-only` if it disagrees).
 - [ ] Bump `version` in `custom_components/oupes_mega_ble/manifest.json`.
 - [ ] Add the `## X.Y.Z - YYYY-MM-DD` section to `CHANGELOG.md`, **above** the
       previous one. The release-on-tag workflow lifts this section verbatim
@@ -31,8 +32,8 @@ manual GitHub step to forget. There is still an order to get right locally:
 
 ```bash
 git tag vX.Y.Z                    # lightweight is fine; the workflow handles it
-git push fork vX.Y.Z              # tag FIRST - see below
-git push fork release
+git push origin vX.Y.Z            # tag FIRST - see below
+git push origin release
 ```
 
 **The tag goes first, deliberately.** `tests/test_release_pipeline_guards.py` fails a tree whose
@@ -43,7 +44,7 @@ green run. `--follow-tags` does not help: it only pushes *annotated* tags. Eithe
 or push both refs in one command:
 
 ```bash
-git push fork release vX.Y.Z
+git push origin release vX.Y.Z
 ```
 
 ## 3. Verify the invariant (30 seconds, non-optional)
