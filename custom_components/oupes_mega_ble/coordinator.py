@@ -41,6 +41,7 @@ from .const import (
     SERIES_SETTINGS,
     model_name_from_product_id,
     series_from_product_id,
+    series_wants_identity,
 )
 from .protocol import (
     build_init_sequence,
@@ -194,7 +195,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # Upstream never stores a user id for a TT install because its flow only asks for
         # one on the WP path; this fork mints an identity for every station, so the
         # filter has to live here as well as being absent in the flow.
-        auth_identity = self.product_series == "guardian"
+        auth_identity = series_wants_identity(self.product_series)
         self._init_sequence = build_init_sequence(
             device_key,
             open_id=open_id if auth_identity else "",
@@ -279,6 +280,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             "last_error": "",
             "last_notification_ago_s": None,
             "link_uptime_s": None,
+            "last_disconnect_after_s": None,
+            # Last frames the station actually sent, hex, newest last. RX only: the pairing
+            # credentials (user id, key, openId) only ever travel host -> station, so a
+            # received frame cannot carry them. This exists because a 2026-12-05 report had
+            # frames arriving that the parser rejected, and the only way to see the wire
+            # format was to make the user enable a CSV log and hunt for a file.
+            "recent_rx": [],
         }
         self._last_notification: float | None = None
         self._debug_attrs = debug_attrs
@@ -754,6 +762,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             st = self.link_stats
             st["connected"] = False
             st["disconnects"] += 1
+            if st.get("link_up_since") is not None:
+                st["last_disconnect_after_s"] = round(_time.monotonic() - st["link_up_since"], 1)
             st["link_up_since"] = None
             disconnected_event.set()
 
@@ -771,6 +781,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         c_push_pending: list[bool] = [False]
         _push_snapshot_warned = [False]
         c_silent_warned: list[bool] = [False]
+        c_unparsed_warned: list[bool] = [False]
 
         def _push_snapshot() -> None:
             """Publish the current attrs to HA. Event-loop thread only."""
@@ -898,6 +909,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             st = self.link_stats
             st["notifications"] += 1
             st["bytes_rx"] += len(raw)
+            if len(st["recent_rx"]) >= 6:
+                del st["recent_rx"][0]
+            st["recent_rx"].append({"i": raw[1] & 0x7F, "len": len(raw), "hex": bytes(raw).hex()})
             st["last_notification_ago_s"] = 0
             self._last_notification = _time.monotonic()
             label = self._classify_packet(raw)[0]
@@ -1013,6 +1027,17 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 # notifications 0, bytes_rx 0, link dropped - and nothing said so. One warning
                 # per connection, because a silent link retried every 10 s would otherwise
                 # flood the log.
+                st_l = self.link_stats
+                if (not c_unparsed_warned[0] and st_l["notifications"] >= 20
+                        and st_l["sequences_parsed"] == 0):
+                    c_unparsed_warned[0] = True
+                    _LOGGER.warning(
+                        "%s: receiving frames but parsing none - %d notifications, %d bytes, "
+                        "0 sequences parsed. The station speaks a format this build does not "
+                        "decode; diagnostics carry the last frames received under "
+                        "'connection.recent_rx'",
+                        self.device_name or self.address, st_l["notifications"], st_l["bytes_rx"],
+                    )
                 if not c_silent_warned[0] and self.link_stats["keepalives"] >= 3 and not self.link_stats["notifications"]:
                     c_silent_warned[0] = True
                     _LOGGER.warning(
@@ -1181,6 +1206,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             st = self.link_stats
             st["notifications"] += 1
             st["bytes_rx"] += len(raw)
+            if len(st["recent_rx"]) >= 6:
+                del st["recent_rx"][0]
+            st["recent_rx"].append({"i": raw[1] & 0x7F, "len": len(raw), "hex": bytes(raw).hex()})
             st["last_notification_ago_s"] = 0
             self._last_notification = _time.monotonic()
             label = self._classify_packet(raw)[0]

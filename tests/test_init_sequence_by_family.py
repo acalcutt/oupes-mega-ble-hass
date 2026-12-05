@@ -53,3 +53,29 @@ def test_guardian_still_authenticates():
 def test_unknown_product_falls_back_to_legacy():
     """An unidentified station is treated as TT: silence is worse than a missing feature."""
     assert protocol.build_init_sequence(KEY, open_id="", user_id=0) == LEGACY
+
+
+# ---------------------------------------------------------------------------
+# One decision point, so the coordinator, the flow and these tests cannot drift.
+# ---------------------------------------------------------------------------
+
+from custom_components.oupes_mega_ble.const import (  # noqa: E402
+    series_from_product_id,
+    series_wants_identity,
+)
+
+
+def test_only_guardian_wants_identity():
+    assert series_wants_identity("guardian") is True
+    for series in ("mega", "mega_1", "exodus", "", None, "unknown"):
+        assert series_wants_identity(series) is False, series
+
+
+def test_the_helper_agrees_with_the_product_ids_in_the_wild():
+    """The two ids from issue #16 are both TT family and must not want an identity."""
+    assert series_from_product_id("O44A5o") == "mega_1"      # Mega 1, his first station
+    assert series_from_product_id("YRWj81") == "mega"        # Mega, his second
+    for pid in ("O44A5o", "YRWj81"):
+        assert series_wants_identity(series_from_product_id(pid)) is False
+    # and the Guardian family still does
+    assert series_wants_identity(series_from_product_id("95haDY")) is True

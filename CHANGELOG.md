@@ -1,3 +1,22 @@
+## 2.0.6 - 2026-12-05
+
+* Diagnostics carry `connection.recent_rx`: the last six frames the station actually sent, in hex
+  with packet index and length, capped at about 200 bytes. RX only - the user id, key and openId
+  travel host to station and are never received, so no credential can appear in it. Added because a
+  2026-12-05 report showed frames arriving that the parser rejected (`notifications 4`, `bytes_rx
+  80`, `sequences_parsed 0`) and the only way to see the wire format was to have the user enable a
+  CSV log and find the file.
+* New warning when the station speaks a format this build cannot decode: 20 or more notifications
+  with zero sequences parsed says so once and points at `recent_rx`, instead of leaving it to be
+  inferred from counters.
+* `connection.last_disconnect_after_s` records how long the link survived before dropping, so a
+  two-second drop and a ten-minute drop are no longer the same entry in a report.
+* **A station family that does not use an identity is no longer given one.** The interactive step
+  was already gated on the Guardian family, but the cloud-login path stored the account identity for
+  any station - which is how the Mega in issue #16 ended up carrying a derived identity it never
+  used and could not use. The decision now lives in one tested helper, `series_wants_identity()`,
+  used by the coordinator and the config flow alike.
+
 ## 2.0.5 - 2026-12-04
 
 * **Fix: a Mega / TT station is no longer sent Guardian AUTH frames.** `build_init_sequence()`
