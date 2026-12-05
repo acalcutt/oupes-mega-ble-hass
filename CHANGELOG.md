@@ -1,3 +1,20 @@
+## 2.0.7 - 2026-12-05
+
+* Diagnostics carry `connection.exchange`: the last 24 events of a connection, in order, as
+  `{t, dir, label, len}` - the init frames we send, the keepalives, the settings queries, and every
+  frame received, each with its offset in seconds from the moment the link came up. **Labels and
+  sizes only: TX payloads are deliberately not recorded**, because the init frames carry the user id
+  and key; a test asserts no payload field can appear and that neither value leaks.
+  Why: a 2026-12-05 report showed a station answering exactly one 20-byte frame per connection and
+  then going quiet, and deciding whether that was a query problem or a protocol problem required the
+  user to enable debug logging and attach a log file. This answers the same question from the same
+  one-click diagnostics download, for every future report.
+* The frames in that report were also decoded far enough to establish their shape: `01 80` header,
+  three command bytes, three 4-byte little-endian values, two flag bytes, and a **CRC8/0x07 over
+  bytes 0..18**. That is a fixed status block rather than a tagged TLV stream, which is why the
+  existing parser - which looks for a `0x0A` tag or a Cmd2/Cmd3 echo byte - rejects every frame.
+  Mapping those values to dpids needs the exchange record above, so this release does not guess.
+
 ## 2.0.6 - 2026-12-05
 
 * Diagnostics carry `connection.recent_rx`: the last six frames the station actually sent, in hex
