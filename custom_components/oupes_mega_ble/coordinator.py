@@ -287,7 +287,14 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             # frames arriving that the parser rejected, and the only way to see the wire
             # format was to make the user enable a CSV log and hunt for a file.
             "recent_rx": [],
+            # What we sent and what came back, in order, labels and sizes only. TX payloads are
+            # deliberately not recorded: the init frames carry the user id and key. This is what a
+            # maintainer needs to see which of our frames a station answers - previously that
+            # required asking the user to enable debug logging and send a log file.
+            "exchange": [],
+            "exchange_origin": None,
         }
+        self._link_origin: float | None = None
         self._last_notification: float | None = None
         self._debug_attrs = debug_attrs
         self._debug_raw = debug_raw
@@ -628,6 +635,21 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 if value is not None:
                     self.seen_attrs.add(key)
 
+    def _note_exchange(self, direction: str, label: str, size: int) -> None:
+        """Record one TX/RX event with its offset from the start of this connection."""
+        st = self.link_stats
+        if self._link_origin is None:
+            return
+        events = st["exchange"]
+        if len(events) >= 24:
+            del events[0]
+        events.append({
+            "t": round(_time.monotonic() - self._link_origin, 2),
+            "dir": direction,
+            "label": label,
+            "len": size,
+        })
+
     def queue_command(self, command: bytes) -> None:
         """Schedule a write command to be sent on the next BLE connection.
 
@@ -912,6 +934,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if len(st["recent_rx"]) >= 6:
                 del st["recent_rx"][0]
             st["recent_rx"].append({"i": raw[1] & 0x7F, "len": len(raw), "hex": bytes(raw).hex()})
+            self._note_exchange("rx", self._classify_packet(raw)[0], len(raw))
             st["last_notification_ago_s"] = 0
             self._last_notification = _time.monotonic()
             label = self._classify_packet(raw)[0]
@@ -963,6 +986,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             st["connected"] = True
             st["connects"] += 1
             st["link_up_since"] = _time.monotonic()
+            self._link_origin = st["link_up_since"]
+            st["exchange"] = []
+            st["exchange_origin"] = "connect #%d" % st["connects"]
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return
@@ -970,6 +996,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             for i, pkt in enumerate(self._init_sequence):
                 if disconnected_event.is_set():
                     return
+                self._note_exchange("tx", f"init#{i + 1}", len(pkt))
                 try:
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, pkt, response=False
@@ -1004,6 +1031,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, qpkt, response=False
                     )
+                    self._note_exchange("tx", "cmd2_query", len(qpkt))
                     self._debug_log_tx(qpkt, "cmd2_query")
                     await asyncio.sleep(0.15)
                 except BleakError as exc:
@@ -1050,6 +1078,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
                 _push_snapshot()
 
+                self._note_exchange("tx", "keepalive", len(KEEPALIVE_PKT))
                 try:
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, KEEPALIVE_PKT, response=False
@@ -1209,6 +1238,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if len(st["recent_rx"]) >= 6:
                 del st["recent_rx"][0]
             st["recent_rx"].append({"i": raw[1] & 0x7F, "len": len(raw), "hex": bytes(raw).hex()})
+            self._note_exchange("rx", self._classify_packet(raw)[0], len(raw))
             st["last_notification_ago_s"] = 0
             self._last_notification = _time.monotonic()
             label = self._classify_packet(raw)[0]
@@ -1261,6 +1291,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             st["connected"] = True
             st["connects"] += 1
             st["link_up_since"] = _time.monotonic()
+            self._link_origin = st["link_up_since"]
+            st["exchange"] = []
+            st["exchange_origin"] = "connect #%d" % st["connects"]
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return True, data
@@ -1304,6 +1337,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, qpkt, response=False
                     )
+                    self._note_exchange("tx", "cmd2_query", len(qpkt))
                     self._debug_log_tx(qpkt, "cmd2_query")
                     await asyncio.sleep(0.15)
                 except BleakError as exc:

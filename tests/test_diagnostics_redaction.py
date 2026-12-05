@@ -267,3 +267,36 @@ def test_silent_station_is_named_in_one_field():
         )
     )
     assert healthy["connection"]["station_silent"] is False
+
+
+def test_exchange_records_labels_and_sizes_but_no_payloads():
+    """The exchange log must never carry TX bytes: the init frames hold the user id and key."""
+    class _Exch(_Coordinator):
+        link_stats = {
+            "connected": True, "connects": 2, "reconnects": 1, "keepalives": 5,
+            "disconnects": 1, "notifications": 6, "bytes_rx": 120, "sequences_parsed": 1,
+            "sequences_empty": 0, "values_applied": 20, "opcodes": {"cmd1": 6},
+            "last_error": "", "last_notification_ago_s": 0.5, "link_up_since": None,
+            "link_uptime_s": 12.0, "last_disconnect_after_s": 30.0,
+            "recent_rx": [{"i": 0, "len": 20, "hex": "01" * 20}],
+            "exchange": [
+                {"t": 0.1, "dir": "tx", "label": "init#1", "len": 20},
+                {"t": 0.3, "dir": "rx", "label": "cmd1", "len": 20},
+                {"t": 10.2, "dir": "tx", "label": "keepalive", "len": 3},
+            ],
+            "exchange_origin": "connect #2",
+        }
+
+    class _ExchHass:
+        data = {"oupes_mega_ble": {"abc123": _Exch()}}
+
+    payload = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(
+            _ExchHass(), Entry({"user_id": 24680, "device_key": KEY})
+        )
+    )
+    ex = payload["connection"]["exchange"]
+    assert [e["label"] for e in ex] == ["init#1", "cmd1", "keepalive"]
+    assert all(set(e) == {"t", "dir", "label", "len"} for e in ex), "no payload keys allowed"
+    text = repr(payload)
+    assert UID not in text and KEY not in text
