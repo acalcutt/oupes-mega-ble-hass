@@ -219,3 +219,80 @@ async def async_probe(
 ) -> dict[int, int | float]:
     """Config-flow probe: one poll, errors already phrased for a form."""
     return await async_poll(host, port, device_id, device_key, timeout=timeout)
+
+
+async def stream(
+    host: str,
+    port: int,
+    device_id: str,
+    device_key: str,
+    *,
+    reconnect_delay: float = 5.0,
+):
+    """Yield attribute dicts from a persistent subscription, reconnecting forever.
+
+    This is the "session keeper" (2026-12-06, issue #18): the station streams proper telemetry
+    while something holds a network session, and stops ~15 s after that session ends. Holding this
+    subscription from Home Assistant is what keeps the station in that state, so the caller keeps it
+    running rather than opening and closing per poll.
+
+    Read-only by construction: it subscribes, asks for attributes, and yields what comes back.
+    Nothing is written to the station beyond the subscribe/query frames the app itself sends.
+    """
+    while True:
+        writer = None
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, int(port)), timeout=10
+            )
+            subscribe = (
+                f"cmd=subscribe&topic=device_{device_id}"
+                f"&from=control&device_id={device_id}"
+                f"&device_key={device_key}\r\n"
+            )
+            writer.write(subscribe.encode())
+            await writer.drain()
+
+            buffer = b""
+            last_query = 0.0
+            while True:
+                # Nudge the station for a full attribute set every 20 s, like the app does while
+                # its device page is open. Cheap, and it is the difference between a session that
+                # only pushes changes and one that answers.
+                if time.monotonic() - last_query > 20.0:
+                    last_query = time.monotonic()
+                    for group in QUERY_GROUPS:
+                        sn = str(int(time.time() * 1000))
+                        writer.write(json.dumps(
+                            {"msg": {"attr": list(group)}, "pv": 0, "cmd": 2, "sn": sn}
+                        ).encode() + b"\r\n")
+                    await writer.drain()
+
+                try:
+                    chunk = await asyncio.wait_for(reader.read(4096), timeout=5.0)
+                except asyncio.TimeoutError:
+                    continue
+                if not chunk:
+                    raise OupesTcpError("station closed the connection")
+                buffer += chunk
+                if len(buffer) > BUFFER_LIMIT:
+                    raise OupesTcpError("response exceeds the buffer limit")
+                end = buffer.rfind(b"\n") + 1
+                if end:
+                    data = parse_lines(buffer[:end], subscription=True)
+                    buffer = buffer[end:]
+                    if data:
+                        yield data
+        except OupesTcpAuthError:
+            # Wrong device id/key: retrying only repeats it, so let the caller see it once.
+            raise
+        except (OSError, asyncio.TimeoutError, OupesTcpError):
+            pass
+        finally:
+            if writer is not None:
+                try:
+                    writer.close()
+                    await writer.wait_closed()
+                except (OSError, asyncio.TimeoutError, AttributeError):
+                    pass
+        await asyncio.sleep(reconnect_delay)

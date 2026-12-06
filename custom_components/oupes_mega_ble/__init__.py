@@ -214,6 +214,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
+    # Optional LAN session keeper (issue #18, 2026-12-06): a Mega only streams readable BLE
+    # telemetry while something holds a network session, so this holds one from HA. Started after
+    # the first refresh so a broken host cannot delay setup.
+    coordinator.start_lan_session()
+
     _async_hide_retired_entities(hass, entry, coordinator.product_id)
 
     # The five-digit pairing code is the only thing that re-adds a WP station

@@ -93,6 +93,13 @@ CONF_TOKEN_AUTH = "token_auth"
 # this firmware it never is, so we have never asked for it. Test A showed the station does answer a
 # query with real values (attrs 1 and 105 applied) once a claim session is open - so ask.
 CONF_QUERY_TELEMETRY = "query_telemetry"
+# LAN session keeper (2026-12-06, issue #18): a station that has an app session ON THE NETWORK
+# streams proper BLE telemetry to everyone; with no network session it answers BLE with an
+# unreadable status block. Measured by the reporter: leaving the Cleanergy app open on wifi (phone
+# Bluetooth OFF) made Home Assistant's BLE entities come alive - so the missing ingredient is on the
+# network, not in a BLE frame. This option holds an equivalent session from HA and merges whatever
+# it reads, read-only, while BLE keeps running on the same entry.
+CONF_LAN_SESSION = "lan_session"
 # The dpids the entity table publishes as readings. Kept here (not derived from ATTR_MAP, which is
 # keyed by name strings) so the experiment asks for exactly this list and nothing else.
 TELEMETRY_QUERY_DPIDS: tuple[int, ...] = (3, 4, 5, 21, 22, 23, 30, 32)

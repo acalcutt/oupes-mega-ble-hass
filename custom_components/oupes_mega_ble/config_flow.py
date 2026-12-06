@@ -69,6 +69,7 @@ from .const import (
     CONF_DEVICE_KEY,
     CONF_FORCE_IDENTITY,
     CONF_IDENTITY_SOURCE,
+    CONF_LAN_SESSION,
     CONF_LIVE_PUSH_INTERVAL,
     CONF_NAME,
     CONF_OPEN_ID,
@@ -1628,6 +1629,20 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                 )
                 opts[CONF_DEBUG_ATTRS] = bool(user_input.get(CONF_DEBUG_ATTRS, False))
                 opts[CONF_DEBUG_RAW] = bool(user_input.get(CONF_DEBUG_RAW, False))
+                # LAN session keeper (issue #18): read-only second channel that holds the
+                # network session the station needs before it streams BLE telemetry.
+                opts[CONF_LAN_SESSION] = bool(user_input.get(CONF_LAN_SESSION, False))
+                lan_host = str(user_input.get(CONF_TCP_HOST, "") or "").strip()
+                if lan_host:
+                    opts[CONF_TCP_HOST] = lan_host
+                else:
+                    opts.pop(CONF_TCP_HOST, None)
+                try:
+                    opts[CONF_TCP_PORT] = int(
+                        user_input.get(CONF_TCP_PORT, DEFAULT_TCP_PORT)
+                    )
+                except (TypeError, ValueError):
+                    opts[CONF_TCP_PORT] = DEFAULT_TCP_PORT
                 # Experimental gates: stored exactly as toggled, default off.
                 for gate in EXPERIMENTAL_GATES:
                     opts[gate] = bool(user_input.get(gate, False))
@@ -1725,6 +1740,23 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                         CONF_QUERY_TELEMETRY,
                         default=self._entry.options.get(CONF_QUERY_TELEMETRY, False),
                     ): bool,
+                    # Read-only LAN session (issue #18): keeps the station in the state where it
+                    # streams real BLE telemetry. Needs the station's own TCP port, which is a
+                    # local address - it costs nothing when left empty.
+                    vol.Optional(
+                        CONF_LAN_SESSION,
+                        default=self._entry.options.get(CONF_LAN_SESSION, False),
+                    ): bool,
+                    vol.Optional(
+                        CONF_TCP_HOST,
+                        default=self._entry.options.get(CONF_TCP_HOST, ""),
+                    ): str,
+                    vol.Optional(
+                        CONF_TCP_PORT,
+                        default=self._entry.options.get(CONF_TCP_PORT, DEFAULT_TCP_PORT),
+                    ): NumberSelector(NumberSelectorConfig(
+                        min=1, max=65535, step=1, mode=NumberSelectorMode.BOX,
+                    )),
                     # Transient: used for one cloud request and dropped before the
                     # options are written. Kept at the end of the form so the two
                     # identity fields above read as the primary path.

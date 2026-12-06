@@ -1,0 +1,64 @@
+"""The read-only LAN session keeper (2026-12-06, issue #18).
+
+Measured by the reporter: with the vendor app open on wifi and the phone's Bluetooth OFF, his
+Mega 1 streamed proper BLE telemetry (values_applied 270, opcodes cmd2_resp/cmd3_resp). With the
+app closed it answered BLE with an unreadable block. So the state the station needs is held by a
+network session, not by any BLE frame - this feature holds one from Home Assistant.
+
+Read-only is the invariant: it subscribes and reads. Nothing here may write to the station.
+"""
+from __future__ import annotations
+
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import conftest  # noqa: E402,F401
+
+from custom_components.oupes_mega_ble import const as C
+from custom_components.oupes_mega_ble import tcp_transport as T
+
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "oupes_mega_ble"
+TCP_SRC = (ROOT / "tcp_transport.py").read_text(encoding="utf-8")
+COORD = (ROOT / "coordinator.py").read_text(encoding="utf-8")
+CFG = (ROOT / "config_flow.py").read_text(encoding="utf-8")
+DIAG = (ROOT / "diagnostics.py").read_text(encoding="utf-8")
+
+
+def test_option_exists_and_is_off_by_default():
+    assert C.CONF_LAN_SESSION == "lan_session"
+    assert f"self._entry.options.get(CONF_LAN_SESSION, False)" in CFG
+
+
+def test_stream_exists_and_reconnects():
+    assert hasattr(T, "stream")
+    body = TCP_SRC[TCP_SRC.index("async def stream("):]
+    assert "while True" in body
+    assert "await asyncio.sleep(reconnect_delay)" in body
+    assert "cmd=subscribe&topic=device_" in body
+
+
+def test_stream_is_read_only():
+    """It may subscribe, ask for attributes, read and close. No writes beyond that."""
+    body = TCP_SRC[TCP_SRC.index("async def stream("):]
+    for forbidden in ("write_gatt", "install", "claim", "set_", "POST", "PUT"):
+        assert forbidden not in body, forbidden
+    # the only writes are the subscribe line and the periodic attribute queries
+    assert body.count("writer.write(") == 2
+
+
+def test_coordinator_merges_without_touching_ble():
+    assert "def start_lan_session" in COORD
+    assert "def stop_lan_session" in COORD
+    assert "async_tcp_stream" in COORD
+    # merged into the same snapshot the entities read
+    assert 'merged.update(attrs)' in COORD
+    # stopped on unload/shutdown, or the task outlives the entry
+    assert "self.stop_lan_session()" in COORD
+
+
+def test_diagnostics_report_lan_session_state():
+    assert "lan_session_stats" in DIAG
+    stats = COORD[COORD.index("self.lan_session_stats: dict = {"):][:400]
+    for key in ("enabled", "connected", "messages", "attributes", "last_error"):
+        assert key in stats, key
