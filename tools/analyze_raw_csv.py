@@ -33,9 +33,15 @@ KNOWN_PREFIXES = {
 }
 
 
-def load(path: Path) -> list[tuple[str, str, bytes]]:
-    """Return (timestamp, direction, packet) for every row that has hex."""
-    rows: list[tuple[str, str, bytes]] = []
+def load(path: Path) -> list[tuple[str, str, bytes, str]]:
+    """Return (timestamp, direction, packet, label) for every row.
+
+    TX rows have carried no payload since 2.0.10 (they held the device key), so they come back
+    with empty ``packet`` and their label as the fourth element. They are kept in the sequence on
+    purpose: what the integration sent is half of the conversation, and dropping those rows made
+    the log unreadable.
+    """
+    rows: list[tuple[str, str, bytes, str]] = []
     with path.open(newline="", encoding="utf-8", errors="replace") as fh:
         for row in csv.reader(fh):
             if not row:
@@ -48,14 +54,19 @@ def load(path: Path) -> list[tuple[str, str, bytes]]:
                 ):
                     hexcol = cell
                     break
-            if not hexcol:
-                continue
             direction = next((c.strip() for c in row if c.strip().upper() in ("TX", "RX")), "?")
+            if not hexcol:
+                if direction.upper() != "TX":
+                    continue
+                label = row[2].strip() if len(row) > 2 else ""
+                rows.append((row[0].strip(), direction, b"", label))
+                continue
             try:
                 pkt = bytes.fromhex(hexcol)
             except ValueError:
                 continue
-            rows.append((row[0].strip() if row else "", direction, pkt))
+            label = row[2].strip() if len(row) > 2 else ""
+            rows.append((row[0].strip(), direction, pkt, label))
     return rows
 
 
@@ -132,17 +143,20 @@ def main(argv: list[str] | None = None) -> int:
         print("no packets found - is this the *_raw.csv file?", file=sys.stderr)
         return 1
 
-    tx = sum(1 for _, d, _ in rows if d.upper() == "TX")
+    tx = sum(1 for _, d, _, _ in rows if d.upper() == "TX")
     rx = len(rows) - tx
     print(f"file: {path.name}")
     print(f"frames: {len(rows)} ({tx} TX, {rx} RX)")
 
-    kinds = collections.Counter(describe(pkt).split(" (")[0] for _, _, pkt in rows)
+    kinds = collections.Counter(
+        describe(pkt).split(" (")[0] if pkt else "TX (no payload logged)"
+        for _, _, pkt, _ in rows
+    )
     print("\nframe kinds:")
     for kind, count in kinds.most_common():
         print(f"  {count:6d}  {kind}")
 
-    unknowns = [(t, d, p) for t, d, p in rows if describe(p).startswith("UNKNOWN")]
+    unknowns = [(t, d, p) for t, d, p, _ in rows if p and describe(p).startswith("UNKNOWN")]
     if unknowns:
         print(f"\nunknown frame types: {len(unknowns)}")
         for t, d, p in unknowns[:20]:
@@ -156,17 +170,19 @@ def main(argv: list[str] | None = None) -> int:
     # Sessions: a TX burst after a gap is a new connection in practice.
     print("\nsequence (first 80 frames):")
     shown = 0
-    for t, d, p in rows:
-        if args.unknown and not describe(p).startswith("UNKNOWN"):
+    for t, d, p, label in rows:
+        if args.unknown and not (p and describe(p).startswith("UNKNOWN")):
             continue
         if not args.frames and shown >= 80:
             print("  ... (use --frames for everything)")
             break
-        line = f"  {t:>26}  {d:3}  {p.hex():<44} {describe(p)}"
-        print(line)
-        detail = decode_length_record(p)
-        if detail:
-            print(f"                                        {detail}")
+        if p:
+            print(f"  {t:>26}  {d:3}  {p.hex():<44} {describe(p)}")
+            detail = decode_length_record(p)
+            if detail:
+                print(f"                                        {detail}")
+        else:
+            print(f"  {t:>26}  {d:3}  {'':<44} sent: {label}")
         shown += 1
 
     return 0

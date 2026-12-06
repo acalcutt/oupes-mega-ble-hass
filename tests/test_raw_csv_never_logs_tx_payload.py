@@ -45,3 +45,14 @@ def test_no_other_tx_write_site_logs_hex():
         assert "hex()" not in window, (
             "a TX CSV row is written with a payload: " + window[:120].replace("\n", " ")
         )
+
+
+def test_offloop_push_is_counted_not_warned():
+    """107 warnings in one user's log (2026-12-06) traced to Bleak's BlueZ callback thread, which
+    the stack does not name. The hop is safe by construction, so the signal belongs in the
+    diagnostics counters, not in the log."""
+    src = SRC
+    assert 'st_l["live_push_offloop"]' in src
+    assert "_LOGGER.debug(" in src[src.index("live push requested off the event loop") - 600:
+                                      src.index("live push requested off the event loop") + 200]
+    assert "live push was requested off the event loop (thread=%s); hopped to the loop" not in src

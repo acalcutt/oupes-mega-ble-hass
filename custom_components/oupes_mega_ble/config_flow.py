@@ -75,6 +75,7 @@ from .const import (
     CONF_POLL_INTERVAL,
     CONF_POKE_KEEPALIVE,
     CONF_PRODUCT_ID,
+    CONF_QUERY_TELEMETRY,
     CONF_REMEMBER_CLOUD,
     CONF_RUNTIME_MAX,
     CONF_STALE_TIMEOUT,
@@ -1719,6 +1720,10 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                     vol.Optional(
                         CONF_TOKEN_AUTH,
                         default=self._entry.options.get(CONF_TOKEN_AUTH, False),
+                    ): bool,
+                    vol.Optional(
+                        CONF_QUERY_TELEMETRY,
+                        default=self._entry.options.get(CONF_QUERY_TELEMETRY, False),
                     ): bool,
                     # Transient: used for one cloud request and dropped before the
                     # options are written. Kept at the end of the form so the two

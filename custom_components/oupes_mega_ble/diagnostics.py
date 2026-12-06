@@ -26,6 +26,7 @@ from .const import (
     CONF_NAME,
     CONF_OPEN_ID,
     CONF_POKE_KEEPALIVE,
+    CONF_QUERY_TELEMETRY,
     CONF_TOKEN_AUTH,
     CONF_PRODUCT_ID,
     CONF_TRANSPORT,
@@ -147,7 +148,7 @@ async def async_get_config_entry_diagnostics(
             if k in (CONF_IDENTITY_SOURCE, "continuous_connection", "poll_interval",
                      "live_push_interval", "stale_timeout", "runtime_max",
                      CONF_CLAIM_ON_CONNECT, CONF_FORCE_IDENTITY, CONF_POKE_KEEPALIVE,
-                     CONF_TOKEN_AUTH)
+                     CONF_TOKEN_AUTH, CONF_QUERY_TELEMETRY)
         },
         "entities_not_reporting": {
             "count": len(silent),

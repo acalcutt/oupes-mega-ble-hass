@@ -38,6 +38,7 @@ from .const import (
     CONF_DEVICE_KEY,
     CONF_FORCE_IDENTITY,
     CONF_POKE_KEEPALIVE,
+    CONF_QUERY_TELEMETRY,
     CONF_REMEMBER_CLOUD,
     CONF_TOKEN_AUTH,
     DEFAULT_TCP_PORT,
@@ -45,6 +46,7 @@ from .const import (
     TRANSPORT_TCP,
     DOMAIN,
     LIVE_PUSH_MIN_INTERVAL,
+    TELEMETRY_QUERY_DPIDS,
     MAX_ATTEMPTS,
     SCAN_DURATION,
     SERIES_SETTINGS,
@@ -293,6 +295,14 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         supported_dpids = sorted(SERIES_SETTINGS.get(series, frozenset()))
         self._settings_query_pkts: list[bytes] = (
             build_query_commands(supported_dpids) if supported_dpids else []
+        )
+        # Experimental (2026-12-06): the dpids that carry the readings, which this integration
+        # has never asked for on any family - it waits for them to be pushed. A station that only
+        # answers queries therefore looks permanently silent.
+        self._telemetry_query_pkts: list[bytes] = (
+            build_query_commands(TELEMETRY_QUERY_DPIDS)
+            if self.entry and self.entry.options.get(CONF_QUERY_TELEMETRY)
+            else []
         )
         # Link telemetry, so a diagnostics download can answer the questions a maintainer
         # otherwise has to ask for: is the link up, is anything arriving, is what arrives
@@ -984,11 +994,18 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except RuntimeError:
                 on_loop = False
             if not on_loop:
+                # Counted, not warned (2026-12-06, issue #18): it fired 107 times in one report's
+                # log and could not be traced from the stack, because every direct call site
+                # already goes through call_soon_threadsafe - so the caller is somewhere inside
+                # Bleak's BlueZ callback thread, which the stack does not name. It is harmless by
+                # construction (we hop to the loop before touching HA state), so it belongs in the
+                # diagnostics counters where it can be inspected, not in the user's log.
+                st_l = self.link_stats
+                st_l["live_push_offloop"] = st_l.get("live_push_offloop", 0) + 1
                 if not _push_snapshot_warned[0]:
                     _push_snapshot_warned[0] = True
-                    _LOGGER.warning(
-                        "oupes_mega_ble: live push was requested off the event "
-                        "loop (thread=%s); hopped to the loop. Origin stack:\n%s",
+                    _LOGGER.debug(
+                        "live push requested off the event loop (thread=%s); hopped. Stack:\n%s",
                         _threading.current_thread().name,
                         "".join(_traceback.format_stack()),
                     )
@@ -1192,7 +1209,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
 
             # -- Send settings query (Cmd2) to read current setting values --
-            for qpkt in self._settings_query_pkts:
+            for qpkt in self._settings_query_pkts + self._telemetry_query_pkts:
                 if disconnected_event.is_set():
                     break
                 try:
@@ -1500,7 +1517,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
 
             # -- Step 3c: send settings query (Cmd2) ---------------------
-            for qpkt in self._settings_query_pkts:
+            for qpkt in self._settings_query_pkts + self._telemetry_query_pkts:
                 if disconnected_event.is_set():
                     break
                 try:

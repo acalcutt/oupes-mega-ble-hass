@@ -87,11 +87,21 @@ CONF_POKE_KEEPALIVE = "poke_keepalive"
 # device page - the one behaviour that has ever made a Mega answer with readable frames
 # (an app session leaves the station emitting tagged frames for 10-15 s afterwards).
 CONF_TOKEN_AUTH = "token_auth"
+# 5th gate (2026-12-06, issue #18 Test A): also QUERY the telemetry dpids, not just the settings
+# ones. The periodic query list is built from SERIES_SETTINGS, which for a Mega is 41/45/46/47/
+# 49/58/63/105 - settings only. Telemetry (3/4/5/21/22/23/30/32) is assumed to be pushed, and on
+# this firmware it never is, so we have never asked for it. Test A showed the station does answer a
+# query with real values (attrs 1 and 105 applied) once a claim session is open - so ask.
+CONF_QUERY_TELEMETRY = "query_telemetry"
+# The dpids the entity table publishes as readings. Kept here (not derived from ATTR_MAP, which is
+# keyed by name strings) so the experiment asks for exactly this list and nothing else.
+TELEMETRY_QUERY_DPIDS: tuple[int, ...] = (3, 4, 5, 21, 22, 23, 30, 32)
 EXPERIMENTAL_GATES = (
     CONF_CLAIM_ON_CONNECT,
     CONF_FORCE_IDENTITY,
     CONF_POKE_KEEPALIVE,
     CONF_TOKEN_AUTH,
+    CONF_QUERY_TELEMETRY,
 )
 
 CONF_IDENTITY_SOURCE = "identity_source"
