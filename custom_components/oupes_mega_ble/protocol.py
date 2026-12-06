@@ -360,6 +360,59 @@ def derive_device_key(user_id: int) -> str:
     return hashlib.md5(str(int(user_id)).encode("ascii")).hexdigest()[:10]
 
 
+OUPES_LEN_BYTE_TOKEN = 0xA3  # the app's opcode when it HAS a claim token
+
+
+def build_config_net_info_token(
+    device_key: str,
+    token: str,
+    *,
+    cmd: int = OUPES_CMD_FIELD,
+    prefix: int = 0x01,
+    ssid_fill: int = 0x01,
+) -> list[bytes]:
+    """The app's AUTH frame when it authenticates with a claim token (opcode 0xA3).
+
+    Measured from the app's own frame builder (see g6-power/oupes-apk-re/README.md): the opcode
+    is chosen at runtime - 0xA8 when the station advertises ``WP`` and the app has no token,
+    0xA3 when a token is present - and with a token the 30 characters go in the 33-byte slot
+    that otherwise carries the openId, with **no userId appended** afterwards.
+
+    This is the shape the app uses when it opens a station's device page, which is the one
+    behaviour that has ever made a Mega answer with readable frames (issue #17/#18: an app
+    session leaves the station emitting tagged frames for 10-15 s). Everything here is the
+    recorded layout; nothing is guessed.
+    """
+    key = device_key.strip()
+    if not key:
+        return []
+    cmd_b = bytes([(cmd >> 24) & 0xFF, (cmd >> 16) & 0xFF, (cmd >> 8) & 0xFF, cmd & 0xFF])
+    body = bytearray()
+    body += bytes([OUPES_LEN_BYTE_TOKEN])
+    body += bytes([ssid_fill]) * 32
+    body += bytes(64)                                     # password
+    body += bytes(6)                                      # bssid
+    body += _field(key, 10)
+    body += _field(token.strip(), 33)                     # token where openId would be
+    body += cmd_b
+    body += cmd_b
+    body += b"\x00" * 10
+    # no user id: the token form has nothing after those ten zero bytes
+    payload = bytes([0x01]) + bytes(body)
+
+    frames = []
+    for idx in range((len(payload) + 16) // 17):
+        chunk = payload[idx * 17 : idx * 17 + 17].ljust(17, b"\x00")
+        p = bytearray([prefix, idx]) + chunk
+        p.append(_crc8(bytes(p[:19])))
+        frames.append(bytes(p))
+    end = bytearray(20)
+    end[0], end[1] = prefix, 0x89
+    end[19] = _crc8(bytes(end[:19]))
+    frames.append(bytes(end))
+    return frames
+
+
 def build_config_net_info(
     device_key: str,
     open_id: str = "",

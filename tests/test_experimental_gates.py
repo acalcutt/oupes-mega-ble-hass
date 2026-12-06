@@ -22,19 +22,24 @@ COORD = (ROOT / "coordinator.py").read_text(encoding="utf-8")
 DIAG = (ROOT / "diagnostics.py").read_text(encoding="utf-8")
 
 
-def test_the_three_gates_exist_as_options():
+def test_the_four_gates_exist_as_options():
+    """Four since 2026-12-05 evening: token_auth was added after issues #17/#18 showed an app
+    session is the only thing that makes a Mega answer with readable frames."""
     assert C.EXPERIMENTAL_GATES == (
         C.CONF_CLAIM_ON_CONNECT,
         C.CONF_FORCE_IDENTITY,
         C.CONF_POKE_KEEPALIVE,
+        C.CONF_TOKEN_AUTH,
     )
     assert C.CONF_CLAIM_ON_CONNECT == "claim_on_connect"
     assert C.CONF_FORCE_IDENTITY == "force_identity"
     assert C.CONF_POKE_KEEPALIVE == "poke_keepalive"
+    assert C.CONF_TOKEN_AUTH == "token_auth"
 
 
 def test_options_flow_defaults_them_off():
-    for key in ("CONF_CLAIM_ON_CONNECT", "CONF_FORCE_IDENTITY", "CONF_POKE_KEEPALIVE"):
+    for key in ("CONF_CLAIM_ON_CONNECT", "CONF_FORCE_IDENTITY", "CONF_POKE_KEEPALIVE",
+                "CONF_TOKEN_AUTH"):
         assert f"self._entry.options.get({key}, False)" in CFG, key
     assert "opts[gate] = bool(user_input.get(gate, False))" in CFG
 
@@ -50,7 +55,8 @@ def test_coordinator_honours_the_gates():
 
 
 def test_diagnostics_records_which_gates_were_on():
-    for key in ("CONF_CLAIM_ON_CONNECT", "CONF_FORCE_IDENTITY", "CONF_POKE_KEEPALIVE"):
+    for key in ("CONF_CLAIM_ON_CONNECT", "CONF_FORCE_IDENTITY", "CONF_POKE_KEEPALIVE",
+                "CONF_TOKEN_AUTH"):
         assert key in DIAG
 
 
@@ -58,6 +64,6 @@ def test_labels_exist_for_both_translation_files():
     for name in ("strings.json", "translations/en.json"):
         d = json.loads((ROOT / name).read_text(encoding="utf-8"))
         data = d["options"]["step"]["init"]["data"]
-        for key in ("claim_on_connect", "force_identity", "poke_keepalive"):
+        for key in ("claim_on_connect", "force_identity", "poke_keepalive", "token_auth"):
             assert key in data, (name, key)
             assert data[key].startswith("Experimental")
