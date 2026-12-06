@@ -611,6 +611,11 @@ def build_init_sequence(
 #     why packed dpids are ALSO unpacked by _split_packed_power() on the fallback path.
 # --------------------------------------------------------------------------
 WP_TLV_TAG = 0x02
+# The numeric TLV tag used by the Mega family's telemetry and Cmd2 replies (issue #18, 2026-12-06).
+# Same value as WP_TLV_TAG, different meaning: on the WP family 0x02 is a stream header
+# ([0x02][len-5][dpid][u32]), here it prefixes [len][attr][value] entries exactly like 0x0A does.
+TLV_TAG_NUMERIC = 0x02
+_NUMERIC_TAG_ATTRS = frozenset(ATTR_MAP) | frozenset(EXT_BATTERY_MAP)
 WP_TLV_LEN = 0x05
 WP_TLV_SIZE = 7
 
@@ -805,20 +810,44 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
         i = 2
 
     while i < len(data) - 1:  # last byte is checksum
-        if data[i] == 0x0A and i + 2 < len(data):
-            # Standard form: [0x0A][length][attr][val-...]
+        if data[i] in (0x0A, TLV_TAG_NUMERIC) and i + 2 < len(data):
+            # Standard form: [tag][length][attr][val-...]
+            #
+            # The tag is 0x0A on the families this was first decoded from, and 0x02 on the Mega 1
+            # in issue #18 (measured 2026-12-06): its telemetry and Cmd2 replies both arrive as
+            # [0x02][len][attr][value]. Those frames carried attrs 6, 7 and 8 - car port and both
+            # USB outputs - which is why those three sensors never reported while everything else
+            # did. Only the length/attr sanity check decides which tag this is; the layout is
+            # otherwise identical.
             length = data[i + 1]
-            if length >= 1 and i + 2 + length <= len(data) - 1:
+            if 1 <= length <= 8 and i + 2 + length <= len(data) - 1:
                 attr = data[i + 2]
+                if data[i] == TLV_TAG_NUMERIC and attr not in _NUMERIC_TAG_ATTRS:
+                    # 0x02 is also an ordinary value byte on this firmware, so a misaligned
+                    # read can look like an entry. Only accept it for dpids this integration
+                    # actually maps, which is what the frame is for; measured on three of the
+                    # reporter's captures, this keeps the real attrs (6/7/8/32/51/105) and drops
+                    # the phantom 89-97 reads that appear when the alignment slips.
+                    i += 1
+                    continue
                 val_bytes = data[i + 3: i + 2 + length]
                 results[attr] = _decode_attr_int(attr, val_bytes)
-            i += 2 + length
+                i += 2 + length
+                continue
+            i += 1
+            continue
         elif (is_settings_response or pkt_index > 0) and 1 <= data[i] <= 8 and i + 1 + data[i] <= len(data) - 1:
             # Compact form: [length][attr][val-...]  - no 0x0A tag.
             # Used in Cmd2/Cmd3 settings responses (confirmed by APK) and
             # continuation packets where the firmware omits the tag byte.
             length = data[i]
             attr = data[i + 1]
+            if attr not in _NUMERIC_TAG_ATTRS:
+                # Same guard as the tagged branch: a misaligned read must not invent dpids.
+                # Every setting this integration maps is in the table, so nothing real is lost -
+                # measured on the reporter's capture, which produced phantom attrs 89-97 before.
+                i += 1
+                continue
             val_bytes = data[i + 2: i + 1 + length]
             results[attr] = _decode_attr_int(attr, val_bytes)
             i += 1 + length
