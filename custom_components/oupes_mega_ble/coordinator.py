@@ -187,7 +187,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self._lan_task: asyncio.Task | None = None
         self.lan_session_stats: dict = {
             "enabled": False, "connected": False, "messages": 0, "attributes": 0,
-            "last_error": "", "host": "",
+            "connects": 0, "disconnects": 0, "last_close": "", "last_error": "", "host": "",
         }
         # Attributes that have appeared at least once, and how many polls have succeeded. Used to
         # retire entities for fields this firmware never sends (see AUTO_RETIRE_AFTER_POLLS).
@@ -1346,8 +1346,17 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         """Consume the LAN subscription and merge what it reads into the shared snapshot."""
         stats = self.lan_session_stats
         try:
+            def _on_event(kind: str, detail: str = "") -> None:
+                if kind == "connect":
+                    stats["connected"] = True
+                    stats["connects"] += 1
+                elif kind in ("disconnect", "error"):
+                    stats["connected"] = False
+                    stats["disconnects"] += 1
+                    stats["last_close"] = f"{kind}: {detail}"[:200]
+
             async for attrs in async_tcp_stream(
-                host, port, self.device_id, self.device_key
+                host, port, self.device_id, self.device_key, on_event=_on_event
             ):
                 stats["connected"] = True
                 stats["messages"] += 1

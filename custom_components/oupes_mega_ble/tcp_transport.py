@@ -37,12 +37,14 @@ BUFFER_LIMIT = 65536
 # switch bitmap and attr 3 the battery percentage; without those two, nothing meaningful can
 # be published, so their absence is a failed poll rather than a partial success.
 REQUIRED_ATTRS = frozenset({1, 3})
-# Query groups, ordered so a single reply burst can satisfy REQUIRED_ATTRS early. Kept small
-# on purpose: the station pushes whatever it feels like and only answers what is asked.
+# Query groups, copied verbatim from the integration known to work on this family
+# (ryanbytes/ha-oupes-mega2, read 2026-12-06): two groups, [1,3,4,30,32,51,105] and [5,21,22,23].
+# Ours differed - it asked for 105 in one group and split 30/32 into a third - and the LAN session
+# on issue #18 produced bursts of values rather than a steady stream. Reproducing a client that is
+# known to work is worth more than an approximation of one.
 QUERY_GROUPS: tuple[tuple[int, ...], ...] = (
-    (1, 3, 4, 105),
+    (1, 3, 4, 30, 32, 51, 105),
     (5, 21, 22, 23),
-    (30, 32, 51, 2, 6, 7, 8, 84),
 )
 
 
@@ -228,17 +230,34 @@ async def stream(
     device_key: str,
     *,
     reconnect_delay: float = 5.0,
+    query_interval: float = 3.0,
+    on_event=None,
 ):
     """Yield attribute dicts from a persistent subscription, reconnecting forever.
 
     This is the "session keeper" (2026-12-06, issue #18): the station streams proper telemetry
     while something holds a network session, and stops ~15 s after that session ends. Holding this
-    subscription from Home Assistant is what keeps the station in that state, so the caller keeps it
-    running rather than opening and closing per poll.
+    subscription from Home Assistant is what keeps the station in that state.
 
     Read-only by construction: it subscribes, asks for attributes, and yields what comes back.
-    Nothing is written to the station beyond the subscribe/query frames the app itself sends.
+
+    *on_event*, when given, is called with (kind, detail) for "connect", "disconnect" and "error".
+    The reporter's LAN run showed 20 messages and 4 attributes across 5-10 minutes, which is either
+    a session that keeps dying or one that is merely quiet, and the two need different fixes - so
+    the caller gets the transitions rather than a single "connected" flag.
+
+    *query_interval* is 3 s, matching the polling cadence of the integration known to work on this
+    family. 20 s was ours, and a session that speaks that rarely is not the client the station was
+    measured with.
     """
+    def _emit(kind: str, detail: str = "") -> None:
+        if on_event is None:
+            return
+        try:
+            on_event(kind, detail)
+        except Exception:  # noqa: BLE001 - reporting must never break the session
+            pass
+
     while True:
         writer = None
         try:
@@ -252,14 +271,12 @@ async def stream(
             )
             writer.write(subscribe.encode())
             await writer.drain()
+            _emit("connect")
 
             buffer = b""
             last_query = 0.0
             while True:
-                # Nudge the station for a full attribute set every 20 s, like the app does while
-                # its device page is open. Cheap, and it is the difference between a session that
-                # only pushes changes and one that answers.
-                if time.monotonic() - last_query > 20.0:
+                if time.monotonic() - last_query > query_interval:
                     last_query = time.monotonic()
                     for group in QUERY_GROUPS:
                         sn = str(int(time.time() * 1000))
@@ -269,7 +286,7 @@ async def stream(
                     await writer.drain()
 
                 try:
-                    chunk = await asyncio.wait_for(reader.read(4096), timeout=5.0)
+                    chunk = await asyncio.wait_for(reader.read(4096), timeout=query_interval)
                 except asyncio.TimeoutError:
                     continue
                 if not chunk:
@@ -284,10 +301,12 @@ async def stream(
                     if data:
                         yield data
         except OupesTcpAuthError:
-            # Wrong device id/key: retrying only repeats it, so let the caller see it once.
+            _emit("error", "station rejected the subscription")
             raise
-        except (OSError, asyncio.TimeoutError, OupesTcpError):
-            pass
+        except (OSError, asyncio.TimeoutError) as exc:
+            _emit("disconnect", str(exc) or type(exc).__name__)
+        except OupesTcpError as exc:
+            _emit("disconnect", str(exc))
         finally:
             if writer is not None:
                 try:

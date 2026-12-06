@@ -62,3 +62,26 @@ def test_diagnostics_report_lan_session_state():
     stats = COORD[COORD.index("self.lan_session_stats: dict = {"):][:400]
     for key in ("enabled", "connected", "messages", "attributes", "last_error"):
         assert key in stats, key
+
+
+def test_query_cadence_and_groups_match_the_working_integration():
+    """Copied from ryanbytes/ha-oupes-mega2 (read 2026-12-06), which works on this family.
+
+    Our own groups differed and our cadence was 20 s; the station is what it is, and a client
+    known to work is better evidence than our approximation of one.
+    """
+    import inspect
+
+    assert T.QUERY_GROUPS == ((1, 3, 4, 30, 32, 51, 105), (5, 21, 22, 23))
+    sig = inspect.signature(T.stream)
+    assert sig.parameters["query_interval"].default == 3.0
+
+
+def test_session_transitions_are_reported():
+    """A run that shows 20 messages in 10 minutes is either dying or quiet, and the two need
+    different fixes - so the caller gets transitions, not a single connected flag."""
+    sig = __import__("inspect").signature(T.stream)
+    assert "on_event" in sig.parameters
+    body = TCP_SRC[TCP_SRC.index("async def stream("):]
+    for kind in ('"connect"', '"disconnect"', '"error"'):
+        assert kind in body, kind
