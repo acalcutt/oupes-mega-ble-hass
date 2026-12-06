@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import logging
 import threading as _threading
 import time as _time
@@ -38,6 +39,7 @@ from .const import (
     CONF_FORCE_IDENTITY,
     CONF_POKE_KEEPALIVE,
     CONF_REMEMBER_CLOUD,
+    CONF_TOKEN_AUTH,
     DEFAULT_TCP_PORT,
     TRANSPORT_BLE,
     TRANSPORT_TCP,
@@ -60,6 +62,7 @@ from .tcp_transport import (
     async_poll as async_tcp_poll,
 )
 from .protocol import (
+    build_config_net_info_token,
     build_init_sequence,
     build_query_commands,
     ATTR_MAP,
@@ -403,12 +406,20 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         return ("continuation", pkt_index, is_last)
 
     def _debug_log_tx(self, pkt: bytes, label: str = "") -> None:
-        """Log an outgoing (TX) packet to the raw CSV."""
+        """Log an outgoing (TX) packet to the raw CSV - length only, never the payload.
+
+        Why (2026-12-06, issue #18): the init frames carry the device key in clear, and this log
+        is the only place the integration could put a credential into a file. A user reported
+        exactly that ("the device key is useless unless you have my network") and was right to
+        refuse to attach it. Diagnostics already records TX as label + size for the same reason;
+        this brings the raw log in line, so the file can be attached as-is. Nothing is lost for
+        analysis: what needs reading is the station's replies, and those are RX.
+        """
         if not self._debug_raw or not self._raw_csv_path:
             return
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-        cmd = label or "tx"
-        self._csv_append(self._raw_csv_path, [[ts, "TX", cmd, "", "", pkt.hex()]])
+        cmd = f"{label or 'tx'} (len {len(pkt)}, payload not logged)"
+        self._csv_append(self._raw_csv_path, [[ts, "TX", cmd, "", "", ""]])
 
     def _debug_log_packet(
         self,
@@ -885,6 +896,29 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 except BleakError as exc:
                     _LOGGER.warning(
                         "Claim packet %d error on %s: %s", i, self.address, exc
+                    )
+        if self.entry.options.get(CONF_TOKEN_AUTH):
+            # The app's token-bearing AUTH (0xA3). The token is derived from the entry id rather
+            # than minted fresh each connect, because the app reuses one token for its lifetime
+            # (AppParams.configNetToken) - a random per-connect value would be a different
+            # experiment. 30 chars of hex, because the frame is assembled from hex text.
+            token = hashlib.md5(
+                f"oupes-token-auth:{self.entry.entry_id}".encode()
+            ).hexdigest()[:30]
+            for i, pkt in enumerate(
+                build_config_net_info_token(self.device_key, token)
+            ):
+                if disconnected_event.is_set():
+                    return
+                self._note_exchange("tx", f"tok_auth#{i + 1}", len(pkt))
+                try:
+                    await client.write_gatt_char(
+                        WRITE_CHAR_UUID, pkt, response=False
+                    )
+                    await asyncio.sleep(0.01)
+                except BleakError as exc:
+                    _LOGGER.warning(
+                        "Token-AUTH packet %d error on %s: %s", i, self.address, exc
                     )
         if self.entry.options.get(CONF_POKE_KEEPALIVE):
             for name, pkt in (

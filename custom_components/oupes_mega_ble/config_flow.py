@@ -79,6 +79,7 @@ from .const import (
     CONF_RUNTIME_MAX,
     CONF_STALE_TIMEOUT,
     CONF_TCP_HOST,
+    CONF_TOKEN_AUTH,
     CONF_TCP_PORT,
     CONF_TRANSPORT,
     CONF_USER_ID,
@@ -1714,6 +1715,10 @@ class OUPESMegaOptionsFlow(config_entries.OptionsFlow):
                     vol.Optional(
                         CONF_POKE_KEEPALIVE,
                         default=self._entry.options.get(CONF_POKE_KEEPALIVE, False),
+                    ): bool,
+                    vol.Optional(
+                        CONF_TOKEN_AUTH,
+                        default=self._entry.options.get(CONF_TOKEN_AUTH, False),
                     ): bool,
                     # Transient: used for one cloud request and dropped before the
                     # options are written. Kept at the end of the form so the two

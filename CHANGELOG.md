@@ -1,3 +1,14 @@
+## 2.0.10 - 2026-12-05
+
+* The raw debug CSV no longer records outgoing payloads - only which frame was sent and how long
+  it was. Those frames carry the device key in clear, and the file is meant to be attachable to a
+  public issue: diagnostics already kept TX to label + size for the same reason. Received frames are
+  unchanged, because those are what analysis needs.
+* Experimental switch `token_auth` (default off): sends the vendor app's token-bearing AUTH
+  (opcode `0xA3`) at connect. The app always has a token, so that is the frame it sends when it
+  talks to a station - and an app session is the only behaviour seen to make a Mega 1 answer with
+  readable frames (issues #17/#18).
+
 ## 2.0.9 - 2026-12-05
 
 * Renamed to **OUPES Battery Systems**. The old label ("OUPES Guardian 6000 V2 BLE") was set when

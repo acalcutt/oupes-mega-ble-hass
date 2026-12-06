@@ -82,7 +82,17 @@ CONF_CODE_SAVED = "code_saved"
 CONF_CLAIM_ON_CONNECT = "claim_on_connect"
 CONF_FORCE_IDENTITY = "force_identity"
 CONF_POKE_KEEPALIVE = "poke_keepalive"
-EXPERIMENTAL_GATES = (CONF_CLAIM_ON_CONNECT, CONF_FORCE_IDENTITY, CONF_POKE_KEEPALIVE)
+# 4th gate (2026-12-05, issues #17/#18): send the app's TOKEN-bearing AUTH (opcode 0xA3) at
+# connect. The app always has a token, so that is the frame it sends when it opens a station's
+# device page - the one behaviour that has ever made a Mega answer with readable frames
+# (an app session leaves the station emitting tagged frames for 10-15 s afterwards).
+CONF_TOKEN_AUTH = "token_auth"
+EXPERIMENTAL_GATES = (
+    CONF_CLAIM_ON_CONNECT,
+    CONF_FORCE_IDENTITY,
+    CONF_POKE_KEEPALIVE,
+    CONF_TOKEN_AUTH,
+)
 
 CONF_IDENTITY_SOURCE = "identity_source"
 IDENTITY_SOURCE_LOCAL = "local"

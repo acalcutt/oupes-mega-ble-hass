@@ -19,7 +19,8 @@
           "remember_cloud_login": "Remember the Cleanergy login",
           "claim_on_connect": "Experimental: replay app claim on connect",
           "force_identity": "Experimental: send identity frames on this family",
-          "poke_keepalive": "Experimental: send app keepalive pokes"
+          "poke_keepalive": "Experimental: send app keepalive pokes",
+          "token_auth": "Experimental: send app token AUTH (0xA3)"
         },
         "data_description": {
           "device_key": "10-character hex init token. On a Guardian / D5 V2 it is md5(user ID)[:10] and is shared by every station on your account, so it is not unique to one device. Overriding it here without re-pairing the station breaks the link: the station checks the key it was actually paired with.",
@@ -37,7 +38,8 @@
           "remember_cloud_login": "Stores the account email and password in this config entry so the read-only cloud features (firmware version, update check, scheduled-task list) can refresh without asking again. They are kept in Home Assistant's own storage in plain text and are included in any backup you take of this installation. Leave off to keep them out of the entry entirely; the two fields above are then used for one request only.",
           "claim_on_connect": "Experimental, default off. Replays the vendor app's claim sequence with this entry's key on every connect: ownership of a station transfers to whoever runs the claim, and an owner is answered with tagged unicast frames instead of the untagged broadcast. For field-testing dead-signature stations only; turn it off again once the behaviour is understood.",
           "force_identity": "Experimental, default off. Sends identity/AUTH frames even on families that do not use them (the inverse of the 2.0.6 gate). For field-testing only.",
-          "poke_keepalive": "Experimental, default off. Sends the vendor app's poke/keepalive frames once per connect, to test whether the ~28 s link cycle is an idle drop the app avoids."
+          "poke_keepalive": "Experimental, default off. Sends the vendor app's poke/keepalive frames once per connect, to test whether the ~28 s link cycle is an idle drop the app avoids.",
+          "token_auth": "Experimental, default off. Sends the vendor app's token-bearing AUTH frame (opcode 0xA3, one stable 30-character token) at every connect - the frame the app sends when it is talking to a station it has a token for. That is the only behaviour so far seen to make a Mega answer with readable frames (10-15 s after an app session, issues #17/#18). For field-testing only; turn it off once the behaviour is understood."
         },
         "description": "Your Cleanergy email and password are **not saved anywhere.** They are sent to the vendor once, to look up openId and userId, and then dropped — this integration stores only the values it reads back. Omit them and nothing changes except that you type those two values yourself.\n\nNote that the vendor API is plain HTTP with no HTTPS endpoint, so the credentials cross the network unencrypted, exactly as they do in the official app.\n\nThe identity stored here was {identity_source}."
       }
