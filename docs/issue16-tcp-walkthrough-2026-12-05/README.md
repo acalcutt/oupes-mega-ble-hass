@@ -1,4 +1,4 @@
-# Issue #16 — TCP walkthrough for akessel56 (draft)
+# Issue #16 — LAN walkthrough for the reporter (draft)
 
 Status: draft, not posted. Target: comment on acalcutt/oupes-mega-ble-hass#16, or the per-unit issue
 he opens for the office Mega 1.
