@@ -1,3 +1,13 @@
+## 2.0.13 - 2026-12-06
+
+* LAN session now matches the client that is known to work on this family (read from
+  ryanbytes/ha-oupes-mega2, 2026-12-06): query groups `[1,3,4,30,32,51,105]` and `[5,21,22,23]`,
+  asked every 3 seconds. Ours used different groups and a 20 s cadence, and the reporter's run
+  produced bursts of values rather than a steady stream (his screenshots show different sensors
+  unknown minutes apart). Reproducing a working client beats approximating one.
+* LAN session records its transitions: `connects`, `disconnects` and `last_close` alongside
+  `messages`/`attributes`, so a report can say whether the session is dying or merely quiet.
+
 ## 2.0.12 - 2026-12-06
 
 * Optional **LAN session keeper** on a Bluetooth entry (default off). Reported and measured on a
