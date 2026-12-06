@@ -1,3 +1,16 @@
+## 2.0.11 - 2026-12-06
+
+* Experimental switch `query_telemetry` (default off): also query the attributes that carry the
+  readings. Every query this integration has ever sent is built from the settings list
+  (41/45/46/47/49/58/63/105 on the Mega family); the readings (3/4/5/21/22/23/30/32) were assumed to
+  be pushed by the station and were therefore never asked for. Measured on a Mega 1 (issue #18,
+  2026-12-06): with the claim switch and a continuous connection, the station does answer queries
+  with real values, so asking it for the reading attributes is the next thing to test.
+* The "live push was requested off the event loop" message is gone from the log and became a
+  diagnostics counter (`connection.live_push_offloop`). It fired 107 times in one report without ever
+  naming a caller, because every call site already hops through `call_soon_threadsafe`; the hop is
+  safe by construction, so the count belongs in the diagnostics file rather than the user's log.
+
 ## 2.0.10 - 2026-12-05
 
 * The raw debug CSV no longer records outgoing payloads - only which frame was sent and how long
