@@ -176,6 +176,9 @@ async def async_get_config_entry_diagnostics(
             },
         },
         "connection": stats,
+        # Read-only LAN session keeper state (issue #18): whether it is on, whether it holds a
+        # session, and what it has read. No payloads, nothing that identifies the owner.
+        "lan_session": dict(getattr(coordinator, "lan_session_stats", {}) or {}),
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),
             "user_id": REDACTED if raw_uid else "",

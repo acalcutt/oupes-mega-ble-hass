@@ -37,10 +37,13 @@ from .const import (
     CONF_CLOUD_PASSWORD,
     CONF_DEVICE_KEY,
     CONF_FORCE_IDENTITY,
+    CONF_LAN_SESSION,
     CONF_POKE_KEEPALIVE,
     CONF_QUERY_TELEMETRY,
     CONF_REMEMBER_CLOUD,
     CONF_TOKEN_AUTH,
+    CONF_TCP_HOST,
+    CONF_TCP_PORT,
     DEFAULT_TCP_PORT,
     TRANSPORT_BLE,
     TRANSPORT_TCP,
@@ -62,6 +65,7 @@ from .claim_seq import (
 from .tcp_transport import (
     OupesTcpAuthError,
     async_poll as async_tcp_poll,
+    stream as async_tcp_stream,
 )
 from .protocol import (
     build_config_net_info_token,
@@ -178,6 +182,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self.tcp_host = tcp_host
         self.tcp_port = int(tcp_port or DEFAULT_TCP_PORT)
         self.device_id = device_id
+        # LAN session keeper: an optional second channel that holds the network session the
+        # station needs before it streams proper BLE telemetry (issue #18, 2026-12-06).
+        self._lan_task: asyncio.Task | None = None
+        self.lan_session_stats: dict = {
+            "enabled": False, "connected": False, "messages": 0, "attributes": 0,
+            "last_error": "", "host": "",
+        }
         # Attributes that have appeared at least once, and how many polls have succeeded. Used to
         # retire entities for fields this firmware never sends (see AUTO_RETIRE_AFTER_POLLS).
         self.seen_attrs: set[int] = set()
@@ -1309,6 +1320,73 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except Exception:  # noqa: BLE001
                 pass
 
+    def start_lan_session(self) -> None:
+        """Start the optional LAN session keeper (issue #18, 2026-12-06).
+
+        The station only streams readable BLE telemetry while something holds a network session;
+        the reporter proved it by leaving the vendor app open on wifi with the phone's Bluetooth
+        off. This holds an equivalent subscription from Home Assistant. Read-only: it subscribes,
+        asks for attributes and merges what arrives - it never writes to the station.
+        """
+        if self._lan_task is not None and not self._lan_task.done():
+            return
+        opts = self.entry.options if self.entry else {}
+        host = str(opts.get(CONF_TCP_HOST) or "").strip()
+        if not opts.get(CONF_LAN_SESSION) or not host:
+            return
+        self.lan_session_stats.update(
+            enabled=True, host=host, port=int(opts.get(CONF_TCP_PORT) or DEFAULT_TCP_PORT)
+        )
+        self._lan_task = self.hass.async_create_background_task(
+            self._run_lan_session(host, int(opts.get(CONF_TCP_PORT) or DEFAULT_TCP_PORT)),
+            name=f"oupes_lan_session_{self.address}",
+        )
+
+    async def _run_lan_session(self, host: str, port: int) -> None:
+        """Consume the LAN subscription and merge what it reads into the shared snapshot."""
+        stats = self.lan_session_stats
+        try:
+            async for attrs in async_tcp_stream(
+                host, port, self.device_id, self.device_key
+            ):
+                stats["connected"] = True
+                stats["messages"] += 1
+                stats["attributes"] = len(attrs)
+                if not attrs:
+                    continue
+                live = dict(self._live_data or {"attrs": {}, "ext_batteries": {}})
+                merged = dict(live.get("attrs") or {})
+                merged.update(attrs)
+                live["attrs"] = merged
+                live["ext_batteries"] = live.get("ext_batteries") or {}
+                self._live_data = live
+                self.last_successful_poll = datetime.now()
+                self.note_seen_attributes(live)
+                try:
+                    self.async_set_updated_data(live)
+                except RuntimeError:
+                    # Loop is shutting down; the next start re-reads from the station.
+                    return
+        except OupesTcpAuthError as exc:
+            stats["last_error"] = f"station rejected the subscription: {exc}"
+            _LOGGER.warning(
+                "%s: LAN session rejected - device id or device key does not match (%s)",
+                self.device_name or self.address, exc,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - keep BLE alive whatever happens here
+            stats["last_error"] = str(exc)
+            _LOGGER.debug("LAN session stopped: %s", exc, exc_info=True)
+        finally:
+            stats["connected"] = False
+
+    def stop_lan_session(self) -> None:
+        if self._lan_task is not None and not self._lan_task.done():
+            self._lan_task.cancel()
+        self._lan_task = None
+        self.lan_session_stats["connected"] = False
+
     async def async_shutdown(self) -> None:
         """Stop polling AND release the held BLE connection.
 
@@ -1321,6 +1399,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         config-entry reload or HA restart strands one GATT connection on the
         BLE proxy, and two or three of those wedge the proxy for everything.
         """
+        self.stop_lan_session()
         if getattr(self, "_shutdown_started", False):
             return
         self._shutdown_started = True

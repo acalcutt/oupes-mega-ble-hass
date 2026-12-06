@@ -1,3 +1,14 @@
+## 2.0.12 - 2026-12-06
+
+* Optional **LAN session keeper** on a Bluetooth entry (default off). Reported and measured on a
+  Mega 1 (issue #18, 2026-12-06): with the vendor app open on wifi and the phone's Bluetooth OFF,
+  Home Assistant's BLE entities came alive - `values_applied` 270, `opcodes` gaining
+  `cmd2_resp`/`cmd3_resp` - and went dead again when the app was closed. So the state the station
+  needs before it streams proper telemetry is held by a *network* session, not by any Bluetooth
+  frame. This keeps an equivalent subscription from Home Assistant and merges what it reads into
+  the same snapshot the entities use. Read-only: it subscribes and asks for attributes, nothing is
+  written to the station. Off by default, needs the station's own IP on your network.
+
 ## 2.0.11 - 2026-12-06
 
 * Experimental switch `query_telemetry` (default off): also query the attributes that carry the

@@ -21,7 +21,10 @@
           "force_identity": "Experimental: send identity frames on this family",
           "poke_keepalive": "Experimental: send app keepalive pokes",
           "token_auth": "Experimental: send app token AUTH (0xA3)",
-          "query_telemetry": "Experimental: also query the reading dpids"
+          "query_telemetry": "Experimental: also query the reading dpids",
+          "lan_session": "Also hold a LAN session (helps some stations stream BLE)",
+          "tcp_host": "Station IP on your LAN",
+          "tcp_port": "Station TCP port"
         },
         "data_description": {
           "device_key": "10-character hex init token. On a Guardian / D5 V2 it is md5(user ID)[:10] and is shared by every station on your account, so it is not unique to one device. Overriding it here without re-pairing the station breaks the link: the station checks the key it was actually paired with.",
@@ -41,7 +44,10 @@
           "force_identity": "Experimental, default off. Sends identity/AUTH frames even on families that do not use them (the inverse of the 2.0.6 gate). For field-testing only.",
           "poke_keepalive": "Experimental, default off. Sends the vendor app's poke/keepalive frames once per connect, to test whether the ~28 s link cycle is an idle drop the app avoids.",
           "token_auth": "Experimental, default off. Sends the vendor app's token-bearing AUTH frame (opcode 0xA3, one stable 30-character token) at every connect - the frame the app sends when it is talking to a station it has a token for. That is the only behaviour so far seen to make a Mega answer with readable frames (10-15 s after an app session, issues #17/#18). For field-testing only; turn it off once the behaviour is understood.",
-          "query_telemetry": "Experimental, default off. The periodic query list only asks for settings attributes (41/45/46/47/49/58/63/105 on this family); the readings (battery %, watts, temperature, runtime) are assumed to be pushed, and some firmware never pushes them. This switch also asks for them. Use together with the claim switch: a station that only answers queries looks permanently silent otherwise."
+          "query_telemetry": "Experimental, default off. The periodic query list only asks for settings attributes (41/45/46/47/49/58/63/105 on this family); the readings (battery %, watts, temperature, runtime) are assumed to be pushed, and some firmware never pushes them. This switch also asks for them. Use together with the claim switch: a station that only answers queries looks permanently silent otherwise.",
+          "lan_session": "Read-only. Some stations only stream real BLE telemetry while something holds a network session - leaving the vendor app open on wifi makes Home Assistant's BLE sensors work. This keeps an equivalent session from Home Assistant instead. Writes nothing to the station. Leave off unless a LAN address is filled in.",
+          "tcp_host": "The station's address on your own network, e.g. 192.168.2.50. Leave empty to not use this feature.",
+          "tcp_port": "5555 on every unit seen so far."
         },
         "description": "Your Cleanergy email and password are **not saved anywhere.** They are sent to the vendor once, to look up openId and userId, and then dropped — this integration stores only the values it reads back. Omit them and nothing changes except that you type those two values yourself.\n\nNote that the vendor API is plain HTTP with no HTTPS endpoint, so the credentials cross the network unencrypted, exactly as they do in the official app.\n\nThe identity stored here was {identity_source}."
       }
