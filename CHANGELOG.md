@@ -1,3 +1,13 @@
+## 2.0.14 - 2026-12-06
+
+* The Mega family tags its telemetry with **0x02**, not 0x0A: `[0x02][len][attr][value]`. Those frames
+  carried attrs 6, 7 and 8 - car port and both USB outputs - which is why exactly those three sensors
+  never reported while everything else did (issue #18, measured 2026-12-06). The parser accepts both
+  tags; the WP family keeps its own reader, because on that family 0x02 means a stream header.
+* Misaligned reads can no longer invent attributes. The same capture produced phantom dpids 89-97
+  when a value byte looked like a tag; entries are now only accepted for dpids this integration maps,
+  which drops the phantoms and keeps every real attribute.
+
 ## 2.0.13 - 2026-12-06
 
 * LAN session now matches the client that is known to work on this family (read from
