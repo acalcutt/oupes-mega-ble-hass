@@ -2,6 +2,10 @@
 
 ## master
 
+* README: "Migrating from another copy" now moves installs from bandit8623's fork (and
+  `HeedfulCrayon/...`) to this repository - it still told people tracking this one to switch away - and
+  the obsolete "Upstream" section is gone, since the fork was merged here at v2.0.21. Remaining
+  "this fork" wording now names the author or this repository. No code change.
 * _...Add new stuff here..._
 
 ## 2.0.21 - 2026-12-07
