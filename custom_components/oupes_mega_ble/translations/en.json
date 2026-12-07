@@ -72,7 +72,7 @@
         }
       },
       "bluetooth_confirm": {
-        "title": "OUPES Guardian 6000 V2 BLE",
+        "title": "OUPES Power Station BLE",
         "description": "Found **{name}** ({address}) nearby.\n\nDevice ID: `{device_id}`\n\nClick **Submit** to continue with setup."
       },
       "choose_method": {

@@ -178,7 +178,7 @@ Home Assistant 2026.11 replaced HACS with the built-in **Marketplace**:
 1. **Settings → Marketplace**.
 2. Click **Add from link** (top right).
 3. Paste `https://github.com/acalcutt/oupes-mega-ble-hass`.
-4. Install **OUPES Guardian 6000 V2 BLE** from the Browse tab.
+4. Install **OUPES Power Station BLE** from the Browse tab.
 5. Restart Home Assistant.
 
 Marketplace installs the BLE integration from `custom_components/oupes_mega_ble/`. A

@@ -1,5 +1,5 @@
 {
-  "name": "OUPES Guardian 6000 V2 BLE",
+  "name": "OUPES Power Station BLE",
   "content_in_root": false,
   "render_readme": true,
   "homeassistant": "2023.6.0"
