@@ -72,6 +72,7 @@ from .protocol import (
     build_init_sequence,
     build_query_commands,
     ATTR_MAP,
+    SETTING_DPIDS,
     EXT_BATTERY_ATTRS,
     EXT_BATTERY_MAP,
     KEEPALIVE_FIRST_DELAY,
@@ -138,7 +139,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
     """
 
     # Attrs recognised by the protocol (used to detect unknown attrs in debug mode)
-    _KNOWN_ATTRS: frozenset[int] = frozenset(ATTR_MAP) | frozenset(EXT_BATTERY_MAP) | {101}
+    _KNOWN_ATTRS: frozenset[int] = frozenset(ATTR_MAP) | frozenset(EXT_BATTERY_MAP) | SETTING_DPIDS | {101}
 
     def __init__(
         self,

@@ -50,3 +50,53 @@ def test_an_unmapped_setting_does_not_turn_into_a_reading():
     data = _parse("0180030328080700000000000000000000000000")
     assert 7 not in data, "USB-C Output Power must not be read out of attr 40's value"
     assert 40 not in data, "attr 40 isn't mapped, so it isn't published"
+
+
+def test_a_single_packet_settings_reply_keeps_its_settings():
+    # 01 80 | 03 echo | 03 29 08 07 (len 3, attr 41 screen timeout, value 1800) | 00 ... (issue #18, 2.0.16)
+    assert _parse("01800303290807000000000000000000000000b5").get(41) == 1800
+    # 01 80 | 03 echo | 04 31 80 51 01 (len 4, attr 49 AC standby timeout, value 86400)
+    assert _parse("0180030431805101000000000000000000000025").get(49) == 86400
+
+
+def test_every_setting_an_entity_reads_is_accepted():
+    """The decoder only accepts dpids it knows; a setting missing from SETTING_DPIDS never updates."""
+    import re
+
+    from custom_components.oupes_mega_ble.const import SERIES_SETTINGS
+    from custom_components.oupes_mega_ble.protocol import SETTING_DPIDS
+
+    root = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "oupes_mega_ble"
+    written = {int(d) for name in ("number.py", "switch.py")
+               for d in re.findall(r"dpid=(\d+)", (root / name).read_text(encoding="utf-8"))}
+    expected = set().union(*SERIES_SETTINGS.values()) | written
+    assert expected <= SETTING_DPIDS, sorted(expected - SETTING_DPIDS)
+
+
+def test_a_valid_tag_that_runs_into_the_next_packet_is_not_read_as_compact():
+    # issue #17 River: ".. 02 02 33 00 | 02 02 02" - attr 2's value is in the next packet
+    data = _parse("010002031ec07a020320ae03020233000202" "02fb")
+    assert 2 not in data
+    assert (data.get(30), data.get(32), data.get(51)) == (31424, 942, 0)
+
+
+def test_issue_18_telemetry_frame_reads_ac_output_bitmask():
+    # issue #18 2.0.16: 01 00 | 02 02 01 05 (AC Output bitmask 5: AC + USB) | 02 02 03 64 | 02 02 04 7a | ..
+    data = _parse("010002020105020203640202047a02031e4e5745")
+    assert data.get(1) == 5
+    assert data.get(3) == 100
+    assert 5 not in data, "no phantom AC Output Power = 0"
+
+
+def test_issue_18_frame_starting_with_a_tag_is_ac_output_power():
+    """Byte 2 is the first entry's tag, not a Cmd2 echo: 02 02 05 72 is AC Output Power = 114 W."""
+    data = _parse("01800202057202021525020216250202170000aa")
+    assert data.get(5) == 114
+    assert (data.get(21), data.get(22), data.get(23)) == (37, 37, 0)
+    assert 114 not in data
+
+
+def test_issue_18_dc_outputs_frame():
+    # 01 00 | 02 02 06 00 | 02 02 07 00 | 02 02 08 05 (USB-A 5 W) | 02 02 35 00 | 02 ..
+    data = _parse("01000202060002020700020208050202350002c5")
+    assert (data.get(6), data.get(7), data.get(8)) == (0, 0, 5)

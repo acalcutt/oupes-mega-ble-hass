@@ -50,7 +50,11 @@ def test_the_wp_stream_still_uses_its_own_reader():
 
 def test_misaligned_reads_do_not_invent_attributes():
     """A settings frame whose first byte after the echo looks like an entry produced phantom
-    attrs 89-97 before the known-dpid guard (measured on the reporter's main-location capture)."""
+    attrs 89-97 before the known-dpid guard (measured on the reporter's main-location capture).
+
+    Re-read 2026-12-07: byte 2 here is the first entry's tag, not a Cmd2 echo, so this frame is AC Output
+    Power (attr 5) = 90 W - the 89-97 "phantoms" were that wattage read one byte off. The assertions still
+    hold; tests/test_mega1_original_settings.py checks the value."""
     data = parse_ble_packet(bytearray(bytes.fromhex(
         "01800202055a02021522020216220202170000a3")))
     assert 90 not in data

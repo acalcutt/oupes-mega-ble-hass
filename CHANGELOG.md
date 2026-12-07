@@ -17,8 +17,17 @@
   were never set, and an unmapped setting turned into a phantom USB-C Output Power of 0 W. An 0x02 that
   can't be a tagged entry is now read as a compact length, and a whole unmapped entry in a cleanly read
   settings reply is skipped. Replaying 17 of the original captures (about 24,000 sequences) now gives
-  the same values as v1.2.0 apart from two settings this integration doesn't map (attrs 40 and 49);
-  the issue #18 frames decode as before.
+  the same values as v1.2.0 apart from one setting this integration doesn't map (attr 40).
+* The issue #17/#18 Mega 1s' telemetry decodes fully over Bluetooth. Packets that start with the 0x02 tag
+  were read as a Cmd2 echo plus a misaligned entry: AC Output Power was dropped as "phantom" attrs 89-97
+  (it was the AC wattage one byte off), the 12 V / USB-C / USB-A outputs and Battery Charge were lost from
+  those packets, AC Output read as off, and a phantom AC Output Power of 0 W appeared. A packet made only
+  of well-formed 0x02 entries is now read as exactly that. Replaying akessel56's raw CSVs from both
+  stations: AC Output Power 39-116 W (97 readings), USB-A 5 W and Battery 100 % appear, matching what the
+  app showed.
+* Settings in a single-packet reply reach their entities (screen and standby timeouts, battery limits,
+  ECO settings, AC charge power): the decoder only accepted readings, so these were dropped unless a
+  reply spanned packets.
 
 ## 2.0.20 - 2026-12-07
 

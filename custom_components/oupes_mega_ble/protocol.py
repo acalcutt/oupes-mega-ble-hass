@@ -615,7 +615,17 @@ WP_TLV_TAG = 0x02
 # Same value as WP_TLV_TAG, different meaning: on the WP family 0x02 is a stream header
 # ([0x02][len-5][dpid][u32]), here it prefixes [len][attr][value] entries exactly like 0x0A does.
 TLV_TAG_NUMERIC = 0x02
-_NUMERIC_TAG_ATTRS = frozenset(ATTR_MAP) | frozenset(EXT_BATTERY_MAP)
+# Settings arrive in the same replies as readings. Without them in the accepted set, a single-packet
+# settings reply dropped every one (screen and standby timeouts, limits, ECO, charge power): their
+# number/switch entities only filled in when a reply happened to span packets, whose reader has no guard.
+# Every series' settings (const.SERIES_SETTINGS) plus the ECO times the number entities also write;
+# listed here because this module imports only the standard library, and
+# tests/test_mega1_original_settings.py keeps the two in step.
+SETTING_DPIDS: frozenset[int] = frozenset({
+    27, 41, 45, 46, 47, 48, 49, 58, 60, 63, 64, 65, 66, 67, 105, 106, 110, 111, 112, 113, 114, 115,
+})
+_SETTING_DPIDS = SETTING_DPIDS
+_NUMERIC_TAG_ATTRS = frozenset(ATTR_MAP) | frozenset(EXT_BATTERY_MAP) | _SETTING_DPIDS
 WP_TLV_LEN = 0x05
 WP_TLV_SIZE = 7
 
@@ -769,6 +779,42 @@ def parse_wp_stream(payload: bytes) -> dict[int, int]:
 
 # Packet parser
 
+def _parse_numeric_tag_stream(data: bytearray) -> dict[int, int] | None:
+    """Read a packet whose payload is nothing but [0x02][len][attr][value] entries, or None.
+
+    The issue #17/#18 Mega 1s send their telemetry this way from byte 2, and byte 2 is then the
+    first entry's tag, not a Cmd2 echo: "01 80 02 | 02 05 72 | 02 02 15 25 .." is AC Output Power
+    (attr 5) = 114 W followed by attr 21 = 37. Read as an echo, the same bytes became a phantom
+    attr 0x72 that swallowed attr 21, and the 89-97 "phantoms" were this AC wattage one byte off.
+
+    Only accepted when every byte belongs to a well-formed entry, up to a 0x00 terminator or an entry
+    that continues in the next packet. Anything else (compact settings replies, mixed packets) is
+    left to the general reader. An entry for a dpid nothing maps is skipped whole: the strict
+    structure is what shows it's aligned.
+    """
+    end = len(data) - 1  # checksum
+    is_last = bool(data[1] & 0x80)
+    results: dict[int, int] = {}
+    i = 2
+    while i < end:
+        if data[i] == 0x00:
+            break  # terminator / padding
+        if data[i] != TLV_TAG_NUMERIC:
+            return None
+        if i + 1 >= end:
+            return None if is_last else results  # a tag whose length is in the next packet
+        length = data[i + 1]
+        if not 2 <= length <= 8:
+            return None
+        if i + 2 + length > end:
+            return None if is_last else results  # continues in the next packet
+        attr = data[i + 2]
+        if attr in _NUMERIC_TAG_ATTRS:
+            results[attr] = _decode_attr_int(attr, data[i + 3: i + 2 + length])
+        i += 2 + length
+    return results or None
+
+
 def parse_ble_packet(data: bytearray) -> dict[int, int]:
     """Parse a BLE notification packet into {attr: raw_value}.
 
@@ -796,6 +842,11 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
         wp = parse_wp_stream(bytes(data[2 : len(data) - 1]))
         if wp:
             return wp
+
+    if data[2] == TLV_TAG_NUMERIC:
+        tagged = _parse_numeric_tag_stream(data)
+        if tagged is not None:
+            return tagged
 
     pkt_type = data[1]
     pkt_index = pkt_type & 0x7F
@@ -831,7 +882,8 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
             # attr 4 with no value instead of AC Output (attr 1) = 4, and "02 54 01" (AC Output
             # Control) was stepped over as a tag of length 84. An 0x02 that can't be a tagged entry
             # is tried as a compact length below instead.
-            if (2 if numeric else 1) <= length <= 8 and i + 2 + length <= len(data) - 1:
+            plausible = (2 if numeric else 1) <= length <= 8
+            if plausible and i + 2 + length <= len(data) - 1:
                 attr = data[i + 2]
                 if numeric and attr not in _NUMERIC_TAG_ATTRS:
                     # 0x02 is also an ordinary value byte on this firmware, so a misaligned read
@@ -845,7 +897,9 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
                 results[attr] = _decode_attr_int(attr, val_bytes)
                 i += 2 + length
                 continue
-            if not numeric:
+            if not numeric or plausible:
+                # A plausible 0x02 entry that runs past the end of the packet continues in the
+                # next one (issue #17's "02 02 02 | .." at a packet end): not a compact entry.
                 i += 1
                 aligned = False
                 continue
