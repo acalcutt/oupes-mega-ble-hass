@@ -809,6 +809,10 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
     else:
         i = 2
 
+    # True while reading a settings reply entry by entry from its start, i.e. every byte so far
+    # has belonged to an entry; any one-byte step to recover from a bad read clears it.
+    aligned = is_settings_response
+
     while i < len(data) - 1:  # last byte is checksum
         if data[i] in (0x0A, TLV_TAG_NUMERIC) and i + 2 < len(data):
             # Standard form: [tag][length][attr][val-...]
@@ -820,32 +824,46 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
             # did. Only the length/attr sanity check decides which tag this is; the layout is
             # otherwise identical.
             length = data[i + 1]
-            if 1 <= length <= 8 and i + 2 + length <= len(data) - 1:
+            numeric = data[i] == TLV_TAG_NUMERIC
+            # A 0x02-tagged entry always carries a value byte, so its length is at least 2. The
+            # original Mega 1's settings replies (8C:D0:B2 captures, 2026-04) are compact, and a
+            # compact [len=2][attr][value] starts with the same 0x02: read as a tag, "02 01 04" was
+            # attr 4 with no value instead of AC Output (attr 1) = 4, and "02 54 01" (AC Output
+            # Control) was stepped over as a tag of length 84. An 0x02 that can't be a tagged entry
+            # is tried as a compact length below instead.
+            if (2 if numeric else 1) <= length <= 8 and i + 2 + length <= len(data) - 1:
                 attr = data[i + 2]
-                if data[i] == TLV_TAG_NUMERIC and attr not in _NUMERIC_TAG_ATTRS:
-                    # 0x02 is also an ordinary value byte on this firmware, so a misaligned
-                    # read can look like an entry. Only accept it for dpids this integration
-                    # actually maps, which is what the frame is for; measured on three of the
-                    # reporter's captures, this keeps the real attrs (6/7/8/32/51/105) and drops
-                    # the phantom 89-97 reads that appear when the alignment slips.
+                if numeric and attr not in _NUMERIC_TAG_ATTRS:
+                    # 0x02 is also an ordinary value byte on this firmware, so a misaligned read
+                    # can look like an entry. Only accept it for dpids this integration maps;
+                    # measured on three of the issue #18 captures, this keeps the real attrs
+                    # (6/7/8/32/51/105) and drops the phantom 89-97 reads.
                     i += 1
+                    aligned = False
                     continue
                 val_bytes = data[i + 3: i + 2 + length]
                 results[attr] = _decode_attr_int(attr, val_bytes)
                 i += 2 + length
                 continue
-            i += 1
-            continue
-        elif (is_settings_response or pkt_index > 0) and 1 <= data[i] <= 8 and i + 1 + data[i] <= len(data) - 1:
+            if not numeric:
+                i += 1
+                aligned = False
+                continue
+        if (is_settings_response or pkt_index > 0) and 1 <= data[i] <= 8 and i + 1 + data[i] <= len(data) - 1:
             # Compact form: [length][attr][val-...]  - no 0x0A tag.
             # Used in Cmd2/Cmd3 settings responses (confirmed by APK) and
             # continuation packets where the firmware omits the tag byte.
             length = data[i]
             attr = data[i + 1]
             if attr not in _NUMERIC_TAG_ATTRS:
-                # Same guard as the tagged branch: a misaligned read must not invent dpids.
-                # Every setting this integration maps is in the table, so nothing real is lost -
-                # measured on the reporter's capture, which produced phantom attrs 89-97 before.
+                if aligned:
+                    # A whole, well-formed entry for a setting this integration doesn't map (the
+                    # original Mega 1 sends attr 40 = 1800 this way): skip it entirely. Stepping one
+                    # byte read its value "08 07 00 .." as an entry and published USB-C Output = 0.
+                    i += 1 + length
+                    continue
+                # Off alignment the same guard as the tagged branch: a misaligned read must not
+                # invent dpids (the reporter's capture produced phantom attrs 89-97 before).
                 i += 1
                 continue
             val_bytes = data[i + 2: i + 1 + length]
@@ -855,6 +873,7 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
             break  # Cmd2/3 length-zero terminator
         else:
             i += 1
+            aligned = False
 
     return results
 

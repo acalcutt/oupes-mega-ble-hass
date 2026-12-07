@@ -11,7 +11,14 @@
   repository instead - same integration domain, so it replaces the fork's copy in place.
 * The report-a-problem button, the manifest's documentation and issue links, the issue templates and
   SECURITY.md point at this repository. Code owners: @bandit8623, @acalcutt and @HeedfulCrayon.
-  No behaviour change.
+* The original Mega 1's settings replies decode correctly again. Their compact `[len][attr][value]`
+  entries of length 2 start with the same 0x02 byte as the issue #18 Mega 1's tag, and the tag reading
+  won: AC Output read as off (or landed on AC Output Power as 0 W), AC Output Control and Charge Mode
+  were never set, and an unmapped setting turned into a phantom USB-C Output Power of 0 W. An 0x02 that
+  can't be a tagged entry is now read as a compact length, and a whole unmapped entry in a cleanly read
+  settings reply is skipped. Replaying 17 of the original captures (about 24,000 sequences) now gives
+  the same values as v1.2.0 apart from two settings this integration doesn't map (attrs 40 and 49);
+  the issue #18 frames decode as before.
 
 ## 2.0.20 - 2026-12-07
 
