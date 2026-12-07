@@ -2,6 +2,7 @@
 
 ## master
 
+* The Bluetooth form suggests a station you once pressed **Ignore** on, too; 2.1.3 left it out.
 * _...Add new stuff here..._
 
 ## 2.1.3 - 2026-12-07
