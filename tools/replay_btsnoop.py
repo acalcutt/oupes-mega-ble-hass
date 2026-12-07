@@ -13,7 +13,8 @@ Usage:
     py tools/replay_btsnoop.py btsnoop_hci.log --state "2026-04-01 17:06:16"   # values at that moment
     py tools/replay_btsnoop.py btsnoop_hci.log --mac 8C:D0:B2:A7:EC:AF         # pick the station
 
-Input is an Android Bluetooth HCI snoop log (Developer options -> Enable Bluetooth HCI snoop log; take a
+Input is an Android Bluetooth HCI snoop log, one of this integration's raw BLE CSVs ("Debug: log raw BLE
+packets to CSV", e.g. attached to an issue), (Developer options -> Enable Bluetooth HCI snoop log; take a
 bug report) or the bug report zip itself (FS/data/log/bt/btsnoop_hci.log[.last] inside). Android writes
 local time into the log, so --state takes the phone's local time, as in its screenshot file names.
 Without --mac the station is the peer that sent the most notifications. Captures contain the pairing
@@ -58,7 +59,10 @@ def baseline_protocol(ref: str, tmp: pathlib.Path):
 
 
 def snoop_logs(path: str) -> list[tuple[str, bytes]]:
-    """(label, contents) for a btsnoop log, or for each btsnoop log inside a bug report zip."""
+    """(label, contents) for a btsnoop log, for each btsnoop log inside a bug report zip, or for one of
+    this integration's raw BLE CSVs ("Debug: log raw BLE packets to CSV")."""
+    if path.lower().endswith(".csv"):
+        return [(path, pathlib.Path(path).read_bytes())]
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
             return [(f"{pathlib.Path(path).name}:{m}", z.read(m)) for m in z.namelist() if "btsnoop" in m.lower()]
@@ -76,8 +80,28 @@ def records(data: bytes):
         off += 24 + incl
 
 
+CSV_PEER = "csv"  # a raw CSV holds one station's frames; it has no address in it
+
+
+def csv_notifications(data: bytes):
+    """Received frames from a raw BLE CSV: timestamp,dir,cmd,pkt_idx,last,hex (hex in the last column)."""
+    import csv
+    import io
+    for row in csv.reader(io.StringIO(data.decode("utf-8", "replace"))):
+        if len(row) < 3 or row[1] != "RX" or not row[-1]:
+            continue
+        try:
+            when = datetime.datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S.%f")
+            yield when, CSV_PEER, bytearray(bytes.fromhex(row[-1]))
+        except ValueError:
+            continue
+
+
 def notifications(data: bytes):
     """(time, peer MAC, ATT notification value) for every device, with L2CAP fragments reassembled."""
+    if not data.startswith(b"btsnoop\x00"):
+        yield from csv_notifications(data)
+        return
     peers: dict[int, str] = {}
     partial: dict[int, list] = {}
     for when, flags, pkt in records(data):
