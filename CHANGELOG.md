@@ -2,11 +2,14 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.1.4 - 2026-12-07
+
 * The Bluetooth form suggests a station you once pressed **Ignore** on, too; 2.1.3 left it out.
 * Live updates no longer start on a worker thread and log a stack trace ("live push requested off the
   event loop"): the delayed push, and the early Bluetooth release at Home Assistant shutdown, now run on
   Home Assistant's event loop directly.
-* _...Add new stuff here..._
 
 ## 2.1.3 - 2026-12-07
 
