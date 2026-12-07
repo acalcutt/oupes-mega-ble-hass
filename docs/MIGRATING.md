@@ -20,6 +20,31 @@ Change where updates come from; do not uninstall the integration.
 If the new repository refuses to install with "the `<domain>` directory belongs to
 `<other repo>`", the old repository entry is still registered. Remove it (step 1) and try again.
 
+## If Marketplace will not let you remove the old repository
+
+Marketplace greys out the trash icon on a repository entry while the installed integration came from
+it, and says "uninstall first". Uninstalling is the step that costs the config entry and the entity
+IDs, so for a repository that has been archived — it will never offer an update again — the better
+answer is to leave that entry where it is and update the files by hand:
+
+1. Download the release zip from the new repository and open it; inside is
+   `custom_components/oupes_mega_ble/`.
+2. In Home Assistant, open `config/custom_components/` (File editor, Samba or the SSH add-on).
+3. **Rename** the existing `oupes_mega_ble` folder to `oupes_mega_ble.old` — a safety copy, not a
+   deletion.
+4. Copy the new `oupes_mega_ble` folder into place.
+5. Restart Home Assistant.
+6. Once the station is reporting again, delete `oupes_mega_ble.old`.
+
+Nothing re-pairs and no entity ID changes: the config entry, entities and IDs live in `.storage`,
+independently of those files. The stale repository entry can stay forever — it points at an archived
+repository, so it never offers an update.
+
+Two harmless oddities while you are on this path: Marketplace will keep showing the version it
+recorded when the integration was installed from the old repository, and its update button will do
+nothing useful. Updates are manual until you migrate properly (above), which is the only path where
+the old repository entry has to be removed.
+
 ## If you already uninstalled
 
 Marketplace's uninstall deletes `custom_components/<domain>/` **and Home Assistant's config entry
