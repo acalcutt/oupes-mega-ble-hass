@@ -45,6 +45,12 @@ REQUIRED_ATTRS = frozenset({1, 3})
 QUERY_GROUPS: tuple[tuple[int, ...], ...] = (
     (1, 3, 4, 30, 32, 51, 105),
     (5, 21, 22, 23),
+    # Third group is OURS, not theirs (2026-12-06, issue #18). That integration supports ten
+    # sensors and never asks for these, so it inherits the same blind spot: the car port and USB
+    # watts (6/7/8) and the whole expansion-pack group (53, 54, 78, 79, 80) only ever arrived while
+    # the vendor app was open - measured in an 88-second window inside a 12-minute capture. Asking
+    # is the cheap test of whether the station answers us or only ever volunteers them to the app.
+    (6, 7, 8, 53, 54, 78, 79, 80),
 )
 
 

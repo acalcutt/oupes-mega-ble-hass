@@ -72,7 +72,10 @@ def test_query_cadence_and_groups_match_the_working_integration():
     """
     import inspect
 
-    assert T.QUERY_GROUPS == ((1, 3, 4, 30, 32, 51, 105), (5, 21, 22, 23))
+    # first two groups verbatim from the working client; the third is ours and covers the
+    # car port / USB watts and the expansion pack, which that client never asks for (2.0.15)
+    assert T.QUERY_GROUPS[:2] == ((1, 3, 4, 30, 32, 51, 105), (5, 21, 22, 23))
+    assert set(T.QUERY_GROUPS[2]) == {6, 7, 8, 53, 54, 78, 79, 80}
     sig = inspect.signature(T.stream)
     assert sig.parameters["query_interval"].default == 3.0
 
@@ -85,3 +88,13 @@ def test_session_transitions_are_reported():
     body = TCP_SRC[TCP_SRC.index("async def stream("):]
     for kind in ('"connect"', '"disconnect"', '"error"'):
         assert kind in body, kind
+
+
+def test_extra_group_only_asks_for_dpids_we_map():
+    """Asking for a dpid we cannot decode is pointless and would hide a decode gap behind a
+    query that appears to work."""
+    from custom_components.oupes_mega_ble.protocol import ATTR_MAP, EXT_BATTERY_MAP
+
+    mapped = set(ATTR_MAP) | set(EXT_BATTERY_MAP)
+    for group in T.QUERY_GROUPS:
+        assert set(group) <= mapped, set(group) - mapped

@@ -1,3 +1,12 @@
+## 2.0.15 - 2026-12-06
+
+* The LAN session now also asks for the car-port and USB watts (6, 7, 8) and the expansion-pack group
+  (53, 54, 78, 79, 80). Measured on issue #18: in a 12-minute capture those attributes arrived only
+  inside an 88-second window, while the vendor app was open - so the station either answers a query
+  for them or only volunteers them to the app. The integration this protocol was copied from supports
+  ten sensors and never asks, which is why it never showed them either. This is the cheap test of
+  which it is; if it is the second, the pack is not reachable over this path at all.
+
 ## 2.0.14 - 2026-12-06
 
 * The Mega family tags its telemetry with **0x02**, not 0x0A: `[0x02][len][attr][value]`. Those frames
