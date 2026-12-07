@@ -1399,7 +1399,18 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         )
 
     async def _run_lan_session(self, host: str, port: int) -> None:
-        """Consume the LAN subscription and merge what it reads into the shared snapshot."""
+        """Hold the network session. Deliberately publishes nothing (2026-12-07, issue #18).
+
+        The station only streams readable Bluetooth telemetry while something holds a network
+        session, so this exists to hold one. It used to merge what it read into the snapshot as
+        well, and that caused the reporter's Battery Charge to flip between 100 % (Bluetooth) and
+        32 % (this channel) - the two genuinely disagree, and a second source of truth for the same
+        entity is a bug whichever one is right. Since 2.0.14 decodes the 0x02-tagged frames,
+        everything the LAN channel could add already arrives over Bluetooth.
+
+        What it still does: connects, subscribes, asks for attributes so the station keeps the
+        session alive, and records counters for diagnostics. Read-only.
+        """
         stats = self.lan_session_stats
         try:
             def _on_event(kind: str, detail: str = "") -> None:
@@ -1417,28 +1428,6 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 stats["connected"] = True
                 stats["messages"] += 1
                 stats["attributes"] = len(attrs)
-                if not attrs:
-                    continue
-                live = dict(self._live_data or {"attrs": {}, "ext_batteries": {}})
-                merged = dict(live.get("attrs") or {})
-                # BLE wins. The two channels disagree on at least one attribute - the reporter saw
-                # Battery Charge flicker between 100 % and 32 % while BLE was consistently reading
-                # 100 % - and overwriting a fresh BLE value with a LAN one would make that flicker
-                # ours. LAN only fills attributes BLE is not currently providing.
-                for attr, val in attrs.items():
-                    if attr in self._ble_attrs_seen:
-                        continue  # Bluetooth is authoritative for this attribute
-                    merged.setdefault(attr, val)
-                live["attrs"] = merged
-                live["ext_batteries"] = live.get("ext_batteries") or {}
-                self._live_data = live
-                self.last_successful_poll = datetime.now()
-                self.note_seen_attributes(live)
-                try:
-                    self.async_set_updated_data(live)
-                except RuntimeError:
-                    # Loop is shutting down; the next start re-reads from the station.
-                    return
         except OupesTcpAuthError as exc:
             stats["last_error"] = f"station rejected the subscription: {exc}"
             _LOGGER.warning(
