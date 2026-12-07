@@ -65,21 +65,34 @@ else:
     raise RuntimeError(f"Unknown version type: {version_type}")
 print(f"New version: {new_version}")
 
-manifest = manifest[:m.start(1)] + new_version + manifest[m.end(1):]
-write_text(manifest_path, manifest, manifest_bom, manifest_nl)
-print(f"Updated {manifest_path}")
-
 # ── CHANGELOG.md ─────────────────────────────────────────────────────────────
 if not os.path.exists(changelog_path):
-    write_text(changelog_path, '# Changelog\n\n## master\n', False, manifest_nl)
+    raise RuntimeError("CHANGELOG.md is missing; add a '## master' section listing the changes to release")
 changelog, changelog_bom, changelog_nl = read_text(changelog_path)
-if '## master' not in changelog:
-    raise RuntimeError("CHANGELOG.md has no '## master' section to release")
 
 PLACEHOLDER = '_...Add new stuff here..._'
 
+# Only the "## master" section is touched: everything after it is released history.
+m_master = re.search(r'^## master\n(.*?)(?=^## |\Z)', changelog, re.M | re.S)
+if not m_master:
+    raise RuntimeError("CHANGELOG.md has no '## master' section to release")
+old_master = m_master.group(1)
+
+# what this version releases: master's lines without the placeholders, and without headings left empty
+body = re.sub(r'^[-*] ' + re.escape(PLACEHOLDER) + r'[ \t]*\n?', '', old_master, flags=re.M)
+lines = body.split('\n')
+kept = []
+for n, line in enumerate(lines):
+    if line.startswith('### '):
+        following = next((l for l in lines[n + 1:] if l.strip()), '')
+        if not following or following.startswith('### '):
+            continue  # a heading with nothing under it
+    kept.append(line)
+body = re.sub(r'\n{3,}', '\n\n', '\n'.join(kept)).strip('\n')
+if not re.search(r'^\s*[-*] \S', body, re.M):
+    raise SystemExit("Nothing under '## master' in CHANGELOG.md to release: add the changes there first.")
+
 # the new "## master" keeps the old one's layout: its ### headings (if any) and bullet character
-old_master = re.search(r'^## master\n(.*?)(?=^## |\Z)', changelog, re.M | re.S).group(1)
 headings = re.findall(r'^### [^\n]+$', old_master, re.M)
 bullet = (re.search(r'^([-*]) ', old_master, re.M) or re.match('(-)', '-')).group(1)
 if headings:
@@ -88,13 +101,14 @@ else:
     master_section = f'## master\n\n{bullet} {PLACEHOLDER}\n\n'
 
 today = datetime.date.today().isoformat()
-changelog = changelog.replace('## master', f'## {new_version} - {today}', 1)
-changelog = re.sub(r'^[-*] ' + re.escape(PLACEHOLDER) + r'\n', '', changelog, flags=re.M)
-# a heading left with nothing under it
-changelog = re.sub(r'^### [^\n]+\n(?=\n|### |## )', '', changelog, flags=re.M)
-title_match = re.match(r'^(# .+?\n\n)', changelog)
-title, rest = (title_match.group(1), changelog[len(title_match.group(1)):]) if title_match else ('# Changelog\n\n', changelog)
-write_text(changelog_path, title + master_section + rest.lstrip('\n'), changelog_bom, changelog_nl)
+released = f'## {new_version} - {today}\n\n{body}\n\n'
+changelog = changelog[:m_master.start()] + master_section + released + changelog[m_master.end():]
+
+# write both only now, so a refused bump changes nothing
+manifest = manifest[:m.start(1)] + new_version + manifest[m.end(1):]
+write_text(manifest_path, manifest, manifest_bom, manifest_nl)
+print(f"Updated {manifest_path}")
+write_text(changelog_path, changelog, changelog_bom, changelog_nl)
 print("Updated CHANGELOG.md")
 
 if os.environ.get('GITHUB_OUTPUT'):
