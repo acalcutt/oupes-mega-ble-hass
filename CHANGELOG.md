@@ -2,10 +2,13 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.1.2 - 2026-12-07
+
 * The integration's name in Devices & services and the add-integration list is **OUPES Power Station
   BLE** too (it said "OUPES Battery Systems"), so it matches the Marketplace and the discovery dialog.
   Display name only; config entries and entity ids are not affected.
-* _...Add new stuff here..._
 
 ## 2.1.1 - 2026-12-07
 
