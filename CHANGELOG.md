@@ -2,6 +2,9 @@
 
 ## master
 
+* The Marketplace name and the Bluetooth discovery dialog both say **OUPES Power Station BLE**: since the
+  merge they said "OUPES Guardian 6000 V2 BLE", which read as one model to owners of every other station.
+  Display names only; installs are not affected.
 * _...Add new stuff here..._
 
 ## 2.1.0 - 2026-12-07
