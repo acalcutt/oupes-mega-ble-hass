@@ -80,7 +80,11 @@ def _install_ha_stubs() -> None:
         _stub("bleak.backends.device", Device=_anything_cls("BleakDevice"))
     ha = _stub("homeassistant")
     comp = _stub("homeassistant.components")
-    core = _stub("homeassistant.core", HomeAssistant=_Anything)
+    def _callback(func):  # as HA marks it: run on the event loop, not in the executor
+        func._hass_callback = True
+        return func
+
+    core = _stub("homeassistant.core", HomeAssistant=_Anything, callback=_callback)
     cfg = _stub("homeassistant.config_entries", ConfigEntry=_Anything)
     exc = _stub("homeassistant.exceptions", ConfigEntryNotReady=Exception)
     helpers = _stub("homeassistant.helpers")

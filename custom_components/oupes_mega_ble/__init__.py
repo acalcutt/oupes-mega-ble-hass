@@ -8,7 +8,7 @@ from datetime import timedelta
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -235,12 +235,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # the proxy keeps a zombie GATT link and refuses every later connection
     # (HCI "Conn Exists") until it is power-cycled. async_shutdown is
     # idempotent, so the normal unload path below stays harmless.
+    @callback
     def _release_ble(_event) -> None:
-        # homeassistant_stop can fire while our callback runs on an executor
-        # thread; hass.async_create_task() from a non-loop thread is rejected
-        # by HA 2026's thread guard, which silently skipped the disconnect
-        # and left the proxy holding the station (observed in production,
-        # 2026-10-17). call_soon_threadsafe is legal from any thread.
+        # A @callback since 2026-12-07, so HA runs it on the loop at once; before, as a plain
+        # function, it ran on an executor thread, where hass.async_create_task() is rejected by
+        # HA 2026's thread guard - that silently skipped the disconnect and left the proxy
+        # holding the station (2026-10-17). call_soon_threadsafe stays: legal from any thread.
         def _spawn() -> None:
             try:
                 hass.async_create_task(coordinator.async_shutdown())

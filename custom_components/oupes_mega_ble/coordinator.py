@@ -17,7 +17,7 @@ from bleak.exc import BleakError
 from bleak_retry_connector import establish_connection
 
 from homeassistant.components.bluetooth import async_ble_device_from_address
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -1059,12 +1059,11 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except RuntimeError:
                 on_loop = False
             if not on_loop:
-                # Counted, not warned (2026-12-06, issue #18): it fired 107 times in one report's
-                # log and could not be traced from the stack, because every direct call site
-                # already goes through call_soon_threadsafe - so the caller is somewhere inside
-                # Bleak's BlueZ callback thread, which the stack does not name. It is harmless by
-                # construction (we hop to the loop before touching HA state), so it belongs in the
-                # diagnostics counters where it can be inspected, not in the user's log.
+                # Counted, not warned (2026-12-06, issue #18): harmless by construction (we hop
+                # to the loop before touching HA state), so it belongs in the diagnostics
+                # counters, not the user's log. The one caller that did this (107 times in one
+                # report) was the throttle's async_call_later action: a plain lambda, which HA
+                # runs in its executor; it is a @callback since 2026-12-07.
                 st_l = self.link_stats
                 st_l["live_push_offloop"] = st_l.get("live_push_offloop", 0) + 1
                 if not _push_snapshot_warned[0]:
@@ -1096,6 +1095,11 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             c_push_pending[0] = False
             self.async_set_updated_data(data)
 
+        @callback
+        def _scheduled_push(_now) -> None:
+            """async_call_later's action. A @callback, so HA runs it on the loop, not its executor."""
+            _push_snapshot()
+
         def _request_live_push() -> None:
             """Trailing-edge throttle: push now, or schedule the rest of the window.
 
@@ -1114,7 +1118,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 # HomeAssistant object - found out on a live station, which is
                 # why this build is field-tested before it is tagged.
                 self.hass.loop.call_soon_threadsafe(
-                    lambda: async_call_later(self.hass, wait, lambda _n: _push_snapshot())
+                    lambda: async_call_later(self.hass, wait, _scheduled_push)
                 )
             else:
                 self.hass.loop.call_soon_threadsafe(_push_snapshot)
