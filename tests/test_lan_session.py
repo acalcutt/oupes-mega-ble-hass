@@ -47,13 +47,18 @@ def test_stream_is_read_only():
     assert body.count("writer.write(") == 2
 
 
-def test_coordinator_merges_without_touching_ble():
+def test_coordinator_holds_the_session_without_publishing():
+    """Its job is the session, not the data (2026-12-07). Merging LAN readings caused the reporter's
+    Battery Charge to flip between 100 % and 32 %, and since 2.0.14 everything LAN could add already
+    arrives over Bluetooth."""
     assert "def start_lan_session" in COORD
     assert "def stop_lan_session" in COORD
     assert "async_tcp_stream" in COORD
-    # merged into the same snapshot the entities read, without overriding a fresh BLE value
-    assert 'merged.setdefault(attr, val)' in COORD
-    assert 'merged.update(attrs)' not in COORD
+    body = COORD[COORD.index("async def _run_lan_session"):]
+    body = body[:body.index("except OupesTcpAuthError")]
+    assert "async_set_updated_data" not in body, "the LAN channel must not publish values"
+    assert "self._live_data = live" not in body
+    assert "merged" not in body
     # stopped on unload/shutdown, or the task outlives the entry
     assert "self.stop_lan_session()" in COORD
 
@@ -115,12 +120,10 @@ def test_pack_values_are_held_between_sparse_frames():
     assert "self._ext_battery_hold[slot] = (now, dict(values))" in body
 
 
-def test_bluetooth_wins_outright_over_lan():
-    """His 2.0.17 run: every one of 131 BLE frames read Battery Charge 100 %, and the UI still
-    flipped to 32 % — because a poll that omitted attr 3 let the LAN value in, and setdefault kept
-    it until the next BLE frame. An attribute Bluetooth has ever reported must never be supplied by
-    the LAN channel."""
-    src = (ROOT / "coordinator.py").read_text(encoding="utf-8")
-    assert "self._ble_attrs_seen: set[int] = set()" in src
-    assert src.count("self._ble_attrs_seen.add(attr)") == 2, "both BLE apply paths must record"
-    assert "if attr in self._ble_attrs_seen:" in src
+def test_lan_values_never_reach_the_entities():
+    """2.0.18 tried precedence rules and the reporter still saw 32 %/100 % flips on 2.0.19.
+    A second source of truth for one entity is the bug, so the LAN channel now publishes nothing."""
+    body = COORD[COORD.index("async def _run_lan_session"):]
+    body = body[:body.index("except OupesTcpAuthError")]
+    for forbidden in ("async_set_updated_data", "_live_data", "note_seen_attributes"):
+        assert forbidden not in body, forbidden

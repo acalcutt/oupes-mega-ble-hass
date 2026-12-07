@@ -1,3 +1,12 @@
+## 2.0.20 - 2026-12-07
+
+* The LAN session keeps the session and publishes **nothing**. It exists so the station streams
+  readable Bluetooth telemetry, but it also merged its own readings into the entities, and the two
+  channels genuinely disagree on Battery Charge - Bluetooth reads 100 %, the LAN reply reads 32 %
+  (the internal pack versus the combined total). Precedence rules were tried in 2.0.18 and the
+  reporter still saw the value flip on 2.0.19. One entity with two sources is the bug, so Bluetooth
+  is now the only source of values; since 2.0.14 decodes the 0x02-tagged frames, nothing is lost.
+
 ## 2.0.19 - 2026-12-06
 
 * Sensor values survive a Bluetooth reconnect. Five of issue #18's captures give the same number:
