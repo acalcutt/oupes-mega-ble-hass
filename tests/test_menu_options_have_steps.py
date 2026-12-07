@@ -1,7 +1,7 @@
 """Every menu option must have a step method of the same name.
 
 HA runs `async_step_<option>` when a menu option is picked; it never calls the menu's own
-step back with the choice. 2.1.0-2.1.2 offered "ble" with no async_step_ble, so picking
+step back with the choice. 2.0.21-2.1.2 offered "ble" with no async_step_ble, so picking
 Bluetooth in the add menu showed an empty "Error" box (2026-12-07) while "tcp" worked.
 """
 from __future__ import annotations

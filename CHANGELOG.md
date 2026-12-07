@@ -2,7 +2,7 @@
 
 ## master
 
-* Picking **Bluetooth (BLE)** in the add menu works again. Since 2.1.0 it showed an empty "Error" box,
+* Picking **Bluetooth (BLE)** in the add menu works again. Since 2.0.21 it showed an empty "Error" box,
   because the menu's Bluetooth option had no step behind it; LAN worked.
 * A station is offered in **Discovered** again as soon as its entry is deleted, instead of after a
   Home Assistant restart. The Bluetooth form also suggests a station that isn't set up yet, not the
