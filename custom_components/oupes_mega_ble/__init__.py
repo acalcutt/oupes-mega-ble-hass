@@ -5,6 +5,7 @@ import asyncio
 import logging
 from datetime import timedelta
 
+from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -422,3 +423,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Offer the deleted station in Discovered again, without waiting for a restart."""
+    # a LAN entry's unique_id is "tcp:<device id>"; older entries have no transport key and are BLE
+    if entry.unique_id and entry.data.get(CONF_TRANSPORT, TRANSPORT_BLE) == TRANSPORT_BLE:
+        bluetooth.async_rediscover_address(hass, entry.unique_id)
