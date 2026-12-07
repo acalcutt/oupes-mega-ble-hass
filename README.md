@@ -53,6 +53,46 @@ Maintainers: releases follow [`docs/RELEASING.md`](docs/RELEASING.md) - run
 then makes the tag and the GitHub Release together, because a tag without a release
 object is invisible to Marketplace "Last release" tracking (this bit us at v1.4.6/v1.4.7).
 
+### v2.0.20
+
+Ranges v2.0.0 to v2.0.20 on top of v1.4.41. Everything below arrived in that window.
+
+- **A second transport.** LAN (TCP port 5555), chosen when adding a station, sharing every entity
+  with the Bluetooth path because the station's JSON is keyed by the same attribute ids. Bluetooth
+  stays the default and no existing entry changes.
+- **The Mega 1 answer.** Those units only stream readable telemetry while something holds a network
+  *session*, so a read-only LAN session keeper holds one; attribute queries follow the cadence of the
+  client known to work on the family; the family's `0x02`-tagged telemetry is decoded, including car
+  port and USB watts.
+- **Stability against a link that drops itself.** The station ends a Bluetooth connection about every
+  28 seconds by its own behaviour. Values carry across those reconnects and expire on the stale
+  timeout, and expansion-pack readings are held between their sparse frames.
+- **Diagnostics that answer the obvious question.** Each download opens with a verdict - values are
+  landing, answering but nothing parsed, connected and silent - plus the counters behind it, the last
+  frames received, the last connection's exchanges by label and size, and the LAN session's history.
+- **Reporting built in.** A button that opens a prefilled issue with a redacted entity snapshot, a
+  duplicate check, and a URL that works.
+- **Fewer phantom rows.** Expansion-battery groups are created only once a slot has carried data, and
+  entities for fields a firmware never sends retire themselves instead of sitting Unavailable.
+- Renamed to **OUPES Battery Systems**; display name only, the domain and entity ids are unchanged.
+
+### v1.4.41
+
+Ranges v1.4.1 to v1.4.41, all of it from field reports on Guardians, D5 V2s and Mega stations.
+
+- **Energy and runtime maths that admit uncertainty.** A stored-energy tank in watt-hours, an
+  absorption-based charge rate, an ETA that says nothing when the evidence is missing, and a pack-SoC
+  hold so one dropped sample cannot halve the combined figure.
+- **Battery limits and settings** as real entities: upper and lower charge limits, backup reserve, AC
+  charging power, with byte-swapped firmware values recovered.
+- **Expansion packs**: per-slot entities, the slot marker handled so packs are never relabelled, and
+  an expansion count derived where the firmware will not answer.
+- **Identity that survives maintenance.** `unique_id` derives from the station address rather than the
+  config entry, and legacy entity ids are restored when an entry is re-added - so removing and
+  re-adding no longer renames every entity.
+- **Repair issues instead of silent failure**: a station that refuses the key raises an issue with the
+  refusal frame as evidence, and a link that connects and says nothing says so.
+
 ### v1.4.0
 
 - **Your user ID is the whole credential.** The binding key is
