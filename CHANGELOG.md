@@ -2,6 +2,8 @@
 
 ## master
 
+* Picking **Bluetooth (BLE)** in the add menu works again. Since 2.1.0 it showed an empty "Error" box,
+  because the menu's Bluetooth option had no step behind it; LAN worked.
 * _...Add new stuff here..._
 
 ## 2.1.2 - 2026-12-07

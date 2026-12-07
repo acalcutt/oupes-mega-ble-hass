@@ -414,15 +414,18 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         in a state that parses to nothing (issue #16). Entries created before this existed
         are unaffected: they carry no transport key and resolve to BLE.
         """
-        if user_input is not None:
-            if user_input.get("path") == TRANSPORT_TCP:
-                return await self.async_step_tcp()
-            return await self.async_step_ble_manual()
-
+        # A menu option is the id of the step HA runs next (async_step_<option>); the form
+        # never comes back here, so each option needs its own step method.
         return self.async_show_menu(
             step_id="user",
             menu_options=[TRANSPORT_BLE, TRANSPORT_TCP],
         )
+
+    async def async_step_ble(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """The menu's Bluetooth option (TRANSPORT_BLE): the manual Bluetooth form."""
+        return await self.async_step_ble_manual(user_input)
 
     async def async_step_tcp(
         self, user_input: dict[str, Any] | None = None
