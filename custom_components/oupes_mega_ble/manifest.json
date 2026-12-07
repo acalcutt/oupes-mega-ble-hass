@@ -1,6 +1,6 @@
 {
   "domain": "oupes_mega_ble",
-  "name": "OUPES Battery Systems",
+  "name": "OUPES Power Station BLE",
   "bluetooth": [
     {
       "local_name": "TT"

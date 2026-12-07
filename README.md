@@ -1,4 +1,4 @@
-# OUPES Battery Systems — Home Assistant Integration
+# OUPES Power Station BLE — Home Assistant Integration
 
 Custom Home Assistant integration for OUPES battery systems: power stations
 (**Mega**, **Guardian**, **D5 V2**, **Exodus**, **LP**), the **UPS** family, and
