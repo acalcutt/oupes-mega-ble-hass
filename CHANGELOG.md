@@ -1,3 +1,13 @@
+## 2.0.17 - 2026-12-06
+
+* Expansion-pack values are held between frames. Measured on issue #18: ten pack frames in eight
+  minutes while polling every 10 s, and each poll built a fresh per-pack dict - so the pack's entities
+  flipped to Unavailable between frames even though the data was fine. They are now carried forward
+  for the stale timeout, which is what "stale" already means for every other sensor.
+* The LAN session no longer overwrites a fresh Bluetooth value. The two channels disagree on Battery
+  Charge (100 % over Bluetooth, 32 % in one LAN merge, flickering in the UI), and a LAN value must not
+  win over one Bluetooth is actively providing - it now only fills attributes Bluetooth is missing.
+
 ## 2.0.16 - 2026-12-06
 
 * Diagnostics open with a **summary**: a plain verdict ("values are landing", "the station is

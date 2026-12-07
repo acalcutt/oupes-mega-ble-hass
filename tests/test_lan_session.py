@@ -51,8 +51,9 @@ def test_coordinator_merges_without_touching_ble():
     assert "def start_lan_session" in COORD
     assert "def stop_lan_session" in COORD
     assert "async_tcp_stream" in COORD
-    # merged into the same snapshot the entities read
-    assert 'merged.update(attrs)' in COORD
+    # merged into the same snapshot the entities read, without overriding a fresh BLE value
+    assert 'merged.setdefault(attr, val)' in COORD
+    assert 'merged.update(attrs)' not in COORD
     # stopped on unload/shutdown, or the task outlives the entry
     assert "self.stop_lan_session()" in COORD
 
@@ -98,3 +99,17 @@ def test_extra_group_only_asks_for_dpids_we_map():
     mapped = set(ATTR_MAP) | set(EXT_BATTERY_MAP)
     for group in T.QUERY_GROUPS:
         assert set(group) <= mapped, set(group) - mapped
+
+
+def test_pack_values_are_held_between_sparse_frames():
+    """Expansion-pack telemetry arrives far less often than a poll (10 frames in 8 minutes,
+    measured 2026-12-06), and each poll used to build a fresh dict - so the pack's entities
+    flipped to Unavailable between frames while the data was fine."""
+    src = (ROOT / "coordinator.py").read_text(encoding="utf-8")
+    assert "def _merge_pack_hold" in src
+    assert src.count("self._merge_pack_hold(ext_batteries)") == 2, (
+        "both the continuous and the poll path must carry held pack values"
+    )
+    body = src[src.index("def _merge_pack_hold"):src.index("async def _async_update_data")]
+    assert "self.stale_timeout.total_seconds()" in body
+    assert "self._ext_battery_hold[slot] = (now, dict(values))" in body

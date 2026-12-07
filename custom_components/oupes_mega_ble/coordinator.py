@@ -270,6 +270,12 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # (see protocol.merge_held_pack_socs; field case -8.9 kWh single-sample
         # dropout, 2026-10-24 charge soak).
         self._pack_soc_hold: dict[int, tuple[float, int]] = {}
+        # Per-pack telemetry arrives far less often than a poll: measured on issue #18 (2026-12-06),
+        # 10 expansion-pack frames in eight minutes, while polls ran every 10 s. Each poll built a
+        # fresh ext_batteries dict, so the pack's entities flipped to Unavailable between frames
+        # even though the data was fine. Hold the last values for the same window as the stale
+        # timeout, which is what "stale" already means for every other sensor.
+        self._ext_battery_hold: dict[int, tuple[float, dict[int, int]]] = {}
         # How many SoC values the plausibility guard has refused since HA
         # started (see protocol.SOC_PLAUSIBLE_MAX). Published as an attribute
         # on Combined Battery Reserve: a line held flat by the guard and a
@@ -487,6 +493,27 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             self._csv_append(self._attr_csv_path, rows)
 
     # -- Public coordinator interface -----------------------------------------
+
+    def _merge_pack_hold(self, target: dict[int, dict[int, int]]) -> None:
+        """Carry each expansion pack's last values forward until the stale timeout expires.
+
+        Per-pack telemetry arrives far less often than a poll - measured on issue #18 (2026-12-06):
+        ten expansion-pack frames in eight minutes while polling every 10 s. Each poll built a fresh
+        dict, so the pack's entities flipped to Unavailable between frames even though the data was
+        fine. The window is the stale timeout, which is what "stale" already means everywhere else.
+        """
+        now = _time.monotonic()
+        ttl = self.stale_timeout.total_seconds()
+        for slot, values in list(target.items()):
+            if values:
+                self._ext_battery_hold[slot] = (now, dict(values))
+        for slot, (seen_at, values) in list(self._ext_battery_hold.items()):
+            if now - seen_at > ttl:
+                del self._ext_battery_hold[slot]
+                continue
+            bucket = target.setdefault(slot, {})
+            for attr, val in values.items():
+                bucket.setdefault(attr, val)
 
     async def _async_update_data(self) -> OUPESData:
         """Called by the coordinator on each update interval."""
@@ -1026,6 +1053,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
             if not (attrs or any(ext_batteries.values())):
                 return
+            self._merge_pack_hold(ext_batteries)
             data: OUPESData = {
                 "attrs": dict(attrs),
                 "ext_batteries": {s: dict(sd) for s, sd in ext_batteries.items()},
@@ -1365,7 +1393,12 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     continue
                 live = dict(self._live_data or {"attrs": {}, "ext_batteries": {}})
                 merged = dict(live.get("attrs") or {})
-                merged.update(attrs)
+                # BLE wins. The two channels disagree on at least one attribute - the reporter saw
+                # Battery Charge flicker between 100 % and 32 % while BLE was consistently reading
+                # 100 % - and overwriting a fresh BLE value with a LAN one would make that flicker
+                # ours. LAN only fills attributes BLE is not currently providing.
+                for attr, val in attrs.items():
+                    merged.setdefault(attr, val)
                 live["attrs"] = merged
                 live["ext_batteries"] = live.get("ext_batteries") or {}
                 self._live_data = live
@@ -1664,4 +1697,5 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except Exception:  # noqa: BLE001
                 pass
 
+        self._merge_pack_hold(ext_batteries)
         return False, data
