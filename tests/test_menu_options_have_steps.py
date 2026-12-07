@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from pathlib import Path
 
 COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "oupes_mega_ble"
@@ -74,3 +75,17 @@ def test_every_menu_label_in_strings_has_a_step_method():
         for step_id, step in strings.get(section, {}).get("step", {}).items():
             for opt in step.get("menu_options", {}):
                 assert opt in steps, f"{section}.step.{step_id} offers {opt!r} with no async_step_{opt}"
+
+
+if __name__ == "__main__":
+    failed = 0
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print(f"  PASS  {name}")
+            except AssertionError as exc:
+                failed += 1
+                print("  FAIL  " + name + chr(10) + "        " + str(exc))
+    print("some tests failed" if failed else "all tests passed")
+    sys.exit(1 if failed else 0)
