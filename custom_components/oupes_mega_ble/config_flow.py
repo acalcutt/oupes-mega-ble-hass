@@ -562,10 +562,14 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Both families are offered as a suggested address. Filtering on "TT"
         # alone predates Guardian support and left anyone adding a "WP" station by
         # hand with an empty field and no hint that the station was right there.
+        # Stations that already have an entry are left out, so a second station's address is
+        # the one suggested, not the first one's again.
+        configured = self._async_current_ids()
         discovered = [
             svc
             for svc in async_discovered_service_info(self.hass)
             if (svc.name or "").strip().upper().startswith(("TT", "WP"))
+            and svc.address.upper() not in configured
         ]
         suggested_address = discovered[0].address if discovered else ""
         # The name is not cosmetic: entity ids are built from it, so a station added by hand and
