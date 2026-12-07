@@ -48,10 +48,10 @@ answers on your network. This build is maintained and tested against the
 v1.3.0 to v2.0.20, including the differences below, are by `@bandit8623`, developed in
 their fork and merged here. All three are code owners.
 
-Maintainers: releases are cut by the checklist in
-[`docs/RELEASING.md`](docs/RELEASING.md) - pushing a `v*` tag auto-creates the
-GitHub Release via `release-on-tag.yml`, because a tag without a release object
-is invisible to Marketplace "Last release" tracking (this bit us at v1.4.6/v1.4.7).
+Maintainers: releases follow [`docs/RELEASING.md`](docs/RELEASING.md) - run
+**Create bump version PR** in Actions and merge the pull request; `release.yml`
+then makes the tag and the GitHub Release together, because a tag without a release
+object is invisible to Marketplace "Last release" tracking (this bit us at v1.4.6/v1.4.7).
 
 ### v1.4.0
 

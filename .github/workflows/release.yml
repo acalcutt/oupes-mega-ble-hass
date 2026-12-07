@@ -1,0 +1,62 @@
+name: Release
+
+# Makes the tag and the GitHub release for each version; HACS / Marketplace "Last release" tracking reads release
+# objects, which a tag alone doesn't create (v1.4.6 and v1.4.7 shipped as bare tags and nobody got them).
+# On a push to main, the version in manifest.json is released if it has no release yet: merging a
+# "Create bump version PR" pull request is how a version gets there. Tag v<version> on that commit, notes from
+# CHANGELOG.md's "## <version> - <date>" section, a zip of the integration attached. Nobody pushes tags by hand.
+# An existing release is left alone, so re-runs (Run workflow) are safe.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  # 'releases' is not a permission scope (an unknown scope fails the run with no jobs); contents covers it
+  contents: write
+
+jobs:
+  release:
+    name: Release the manifest version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version, and whether it's released yet
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          MANIFEST=$(ls custom_components/*/manifest.json)
+          DOMAIN=$(basename "$(dirname "$MANIFEST")")
+          VERSION=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$MANIFEST")
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/v${VERSION}")
+          echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "published=$([ "$STATUS" = "200" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$(echo "$VERSION" | grep -q -- '-' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION, release lookup: HTTP $STATUS"
+      - name: Release notes from CHANGELOG.md
+        if: steps.check.outputs.published == 'false'
+        run: |
+          awk -v ver="${{ steps.check.outputs.version }}" '
+            /^## / { if (p) exit; h=$0; sub(/^## /, "", h); sub(/ - .*/, "", h); if (h == ver) { p=1; next } }
+            p { print }' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error title=Missing CHANGELOG entry::CHANGELOG.md has no '## ${{ steps.check.outputs.version }}' section"
+            exit 1
+          fi
+          cat notes.md
+      - name: Zip the integration
+        if: steps.check.outputs.published == 'false'
+        run: cd custom_components && zip -r "../${{ steps.check.outputs.domain }}.zip" "${{ steps.check.outputs.domain }}" -x '*/__pycache__/*'
+      - uses: ncipollo/release-action@v1
+        if: steps.check.outputs.published == 'false'
+        with:
+          tag: v${{ steps.check.outputs.version }}
+          commit: ${{ github.sha }}
+          name: v${{ steps.check.outputs.version }}
+          bodyFile: notes.md
+          artifacts: ${{ steps.check.outputs.domain }}.zip
+          prerelease: ${{ steps.check.outputs.prerelease }}

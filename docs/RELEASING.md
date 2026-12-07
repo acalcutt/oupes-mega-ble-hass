@@ -7,49 +7,42 @@ box and Marketplace "custom repository" installs (which default to tracking **La
 release**) read the *release object*. Tags do not create release objects. The
 gap was invisible from the command line.
 
-Since 2026-10-15 the release object is created **automatically** by
-[`release-on-tag.yml`](../.github/workflows/release-on-tag.yml): pushing a
-`v*` tag creates (or leaves alone, if it already exists) the GitHub Release,
-using this version's `CHANGELOG.md` section as the release notes. There is no
-manual GitHub step to forget. There is still an order to get right locally:
+Since 2026-12 nobody pushes tags. A version is released by merging a bump pull
+request: [`release.yml`](../.github/workflows/release.yml) runs on every push to
+`main` and, when the version in `manifest.json` has no GitHub Release yet, creates
+the `vX.Y.Z` tag and the release together, using this version's `CHANGELOG.md`
+section as the notes and attaching a zip of the integration.
 
-## 1. Prepare
+## 1. Along the way
 
-- [ ] `py -m pytest tests/ -q` - all green (489 collected on 2026-12-05; the count
-      grows as tests are added - re-measure with `--collect-only` if it disagrees).
-- [ ] Bump `version` in `custom_components/oupes_mega_ble/manifest.json`.
-- [ ] Add the `## X.Y.Z - YYYY-MM-DD` section to `CHANGELOG.md`, **above** the
-      previous one. The release-on-tag workflow lifts this section verbatim
-      into the GitHub Release; if it is missing, the release says so and CI
-      logs a warning (a public nag, deliberately).
+- [ ] Every change that should reach users gets a line under `## master` in
+      `CHANGELOG.md`, in the same commit or PR. Code under `custom_components/`
+      that changes with nothing under `## master` fails
+      `tests/test_release_version_guard.py`.
 - [ ] User-visible field/label changes: update `strings.json` **and** copy it
       byte-identical to `translations/en.json`, plus the README where the
       field is documented (Tuning table). The repo's own guard tests fail
       otherwise.
-- [ ] Commit everything; the tree must be clean before tagging.
 
-## 2. Publish
+## 2. Bump
 
-```bash
-git tag vX.Y.Z                    # lightweight is fine; the workflow handles it
-git push origin vX.Y.Z            # tag FIRST - see below
-git push origin main
-```
+- [ ] `py -m pytest tests/ -q` on `main` - all green (548 collected on 2026-12-07;
+      the count grows as tests are added).
+- [ ] **Actions → Create bump version PR → Run workflow**, choosing `patch`,
+      `minor` or `major`. It raises `version` in `manifest.json`, turns `## master`
+      into `## X.Y.Z - YYYY-MM-DD`, starts a new empty `## master`, and opens a pull
+      request on the `release-vX.Y.Z` branch.
+- [ ] Read the pull request's `CHANGELOG.md` section: it is published verbatim
+      as the release notes. Edit it on the branch if needed.
 
-**The tag goes first, deliberately.** `tests/test_release_pipeline_guards.py` fails a tree whose
-CHANGELOG declares a version with no matching tag ("Unreleased entries belong in the checklist's
-prepare step, not on main"). Pushing `main` before the tag therefore turns the tests workflow red
-on every release — it did, from v1.4.30 through v1.4.35 — and the tag push then produces a second,
-green run. `--follow-tags` does not help: it only pushes *annotated* tags. Either push the tag first
-or push both refs in one command:
+## 3. Release
 
-```bash
-git push origin main vX.Y.Z
-```
+- [ ] Merge the pull request. **Release** runs on the merge, tags `vX.Y.Z` on the
+      merged commit and publishes the GitHub Release.
 
-## 3. Verify the invariant (30 seconds, non-optional)
+## 4. Verify the invariant (30 seconds, non-optional)
 
-The release is not done when the push succeeds; it is done when the *API*
+The release is not done when the merge succeeds; it is done when the *API*
 agrees:
 
 ```bash
@@ -57,11 +50,11 @@ curl -s https://api.github.com/repos/acalcutt/oupes-mega-ble-hass/releases/lates
   | grep '"tag_name"'            # must print vX.Y.Z
 ```
 
-If it prints the previous version, either the workflow job failed (check the
-Actions tab) or it raced the API; both are fixed by re-running the job, and
-the checklist item above means the notes will be there either way.
+If it prints the previous version, the workflow failed (check the Actions tab)
+or raced the API; **Actions → Release → Run workflow** on `main` fixes both,
+since it skips a release that already exists.
 
-## 4. Field confirmation
+## 5. Field confirmation
 
 - Marketplace (Settings → Marketplace → Installed → Updates): the new version offered
   within ~5 minutes, or after *Custom repositories → reload*.
@@ -70,9 +63,12 @@ the checklist item above means the notes will be there either way.
 
 ## Notes
 
-- The workflow is idempotent by design: a manually created release (the
-  fallback below, or a hotfix from the web UI) is detected and left alone.
-- Fallback if Actions is disabled: create the release in the GitHub web UI
-  from the tag, pasting the `CHANGELOG.md` section - the workflow then skips.
+- The bump workflow needs **Settings → Actions → General → Allow GitHub
+  Actions to create and approve pull requests**.
+- The release workflow is idempotent: a release that already exists for the
+  version (a re-run, or one made by hand in the web UI) is left alone.
+- Fallback if Actions is disabled: bump `manifest.json` and `CHANGELOG.md` by hand,
+  then create the release in the GitHub web UI with a new `vX.Y.Z` tag on `main`,
+  pasting the `CHANGELOG.md` section.
 - `docs/` keeps longer-form protocol notes; this file is the only release
   procedure. If they ever disagree, this file wins.

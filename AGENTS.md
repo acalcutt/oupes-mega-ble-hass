@@ -20,7 +20,7 @@ recorded in `C:\Users\Jacob\AI Projects\g6-power\` (moved out of `ha-ops` on 202
 | `tools/` | helpers used during field work and release |
 | `scripts/preflight.py` | pre-push checks |
 | `docs/` | long-form protocol and field notes; `RELEASING.md` is the only release procedure |
-| `CHANGELOG.md` | one `## X.Y.Z - YYYY-MM-DD` section per release; the tag workflow lifts it verbatim |
+| `CHANGELOG.md` | unreleased lines under `## master`; the bump PR turns them into `## X.Y.Z - YYYY-MM-DD`, which the release workflow lifts verbatim |
 
 Read first, depending on the job:
 
@@ -49,12 +49,14 @@ These came out of the 2026-12-04 rollback incident and are now guarded by tests.
 - Never tell a user to delete and re-add: use the in-place reconfigure path
   (`async_step_reconfigure`).
 - Two CI guards exist for the release pipeline: the manifest version must have a CHANGELOG section,
-  and the tree must not sit ahead of the newest tag while claiming that tag's version.
+  and code changed since the newest tag must have a line under `## master` (or a bumped version).
+  Releases go through the bump PR (Actions → Create bump version PR); `release.yml` makes the tag
+  when it's merged - never push tags by hand.
 
 ## Release protocol (owner's rule for this machine)
 
 Before **any** tag, push or release: show the commits, the full CHANGELOG entry and the exact tag
-command, and wait for a GO that names the tag. Ordinary commits to `release` still need a go, but
+command, and wait for a GO that names the tag. Ordinary commits to `main` still need a go, but
 are not releases. `docs/RELEASING.md` has the mechanical checklist; the GO is separate.
 
 **Doc-only commits between releases are deliberately left local.** They ride along with the next
@@ -65,9 +67,6 @@ commit is as fragile as the disk.
 
 ## Gotchas found the hard way
 
-- `docs/RELEASING.md` says `git push fork ...`, but this machine has **only `origin`** configured.
-  Until that is reconciled, translate `fork` → `origin` and confirm with the owner before pushing.
-- The tag must be pushed **before** `release`, or the guard test turns CI red on every release.
 - Windows: the CLI is spawned through `cmd.exe` because Node refuses to spawn `.cmd` directly
   (relevant to `pi-bridge`, noted here because it cost a debugging session).
 - Only one BLE client per station: HA holding the link makes the vendor app blind, and the app

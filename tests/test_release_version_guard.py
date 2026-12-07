@@ -6,8 +6,13 @@ the tagged code - and because the rollback used a different unique_id scheme, it
 duplicate entities beside the 73 real ones.
 
 The existing guard only checked that every CHANGELOG entry has a tag. This one checks the direction
-that actually failed: the *code* must not be ahead of the newest tag while still advertising that
-tag's version.
+that actually failed: the *code* must not be ahead of the newest tag without anything saying so.
+
+Since the move to bump PRs (2026-12, release.yml makes the tag when a bump is merged), fixes land on
+main and wait for the next bump, so main can be ahead of the newest tag under its version - anyone
+installing straight from main between releases gets that. What the guard still refuses is code that
+changed with no line under CHANGELOG.md's '## master': that is what let 1.4.41's fourteen commits go
+unreleased, and the line is what the next bump PR turns into the release notes.
 
 Scope, narrowed 2026-12-04 after the blunt version (any commit at all) forced five releases in one
 afternoon, one of them for a docs-only change. The risk this guard defends against is Marketplace
@@ -50,7 +55,24 @@ def _code_changes_since(newest_tag: str) -> list[str]:
     ]
 
 
+def _master_entries() -> list[str]:
+    """The real lines under CHANGELOG.md's '## master' (unreleased changes), placeholder excluded."""
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8", errors="replace")
+    section = changelog.split("\n## master", 1)
+    if len(section) < 2:
+        return []
+    body = section[1].split("\n## ", 1)[0]
+    return [line for line in body.splitlines()
+            if line.lstrip().startswith(("*", "-")) and "Add new stuff here" not in line]
+
+
 def test_code_tree_is_not_ahead_of_the_newest_tag_with_a_stale_version():
+    """Code changed after the newest tag is either released (version bumped) or recorded for release.
+
+    With bump PRs, fixes land on main and wait for the next bump; what must not happen again is
+    code changing with nothing saying so, which is how fourteen commits sat unreleased under 1.4.41.
+    So: a version bump, or a line under '## master' that the next bump PR turns into its notes.
+    """
     newest_tag = _git("describe", "--tags", "--abbrev=0")
     if not newest_tag:
         return  # no tags here (fresh clone without them): nothing to compare against
@@ -58,11 +80,11 @@ def test_code_tree_is_not_ahead_of_the_newest_tag_with_a_stale_version():
     if not changed:
         return  # only docs/tests/CI since the tag: nothing the marketplace installs has moved
     tag_version = newest_tag.lstrip("v")
-    assert _manifest_version() != tag_version, (
+    assert _manifest_version() != tag_version or _master_entries(), (
         f"{len(changed)} file(s) under custom_components/ changed after {newest_tag} but "
-        f"manifest.json still says {tag_version}. The marketplace installs tags, so it would ship "
-        "the OLD code: bump the version, add a CHANGELOG entry and tag the release in the same "
-        f"change. Changed: {', '.join(changed[:5])}"
+        f"manifest.json still says {tag_version} and CHANGELOG.md has nothing under '## master'. "
+        "Add a line there for the change, so the next bump PR releases it. "
+        f"Changed: {', '.join(changed[:5])}"
     )
 
 

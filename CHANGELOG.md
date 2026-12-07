@@ -1,3 +1,9 @@
+# Changelog
+
+## master
+
+* _...Add new stuff here..._
+
 ## 2.0.21 - 2026-12-07
 
 * This release comes from `acalcutt/oupes-mega-ble-hass`, where bandit8623's fork was merged with its
