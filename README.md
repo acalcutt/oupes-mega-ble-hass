@@ -180,8 +180,8 @@ is unchanged, so entities and the config entry survive.
 
 ### Migrating from another copy of this integration
 
-If Marketplace (or HACS before it) already tracks `acalcutt/...` or `HeedfulCrayon/...`,
-the switch is:
+If Marketplace (or HACS before it) tracks `bandit8623/oupes-mega-ble-hass` (the fork that was
+merged here at v2.0.21) or `HeedfulCrayon/...`, the switch is:
 
 1. Add this repository (**Add from link**) and install it. It overwrites the same
    `custom_components/oupes_mega_ble/` directory — expect the entities to go
@@ -237,13 +237,6 @@ The `OUPES … Update` entity never installs anything by itself, but "Update all
 the dashboard will. If you patch these files by hand, either disable that update
 entity or point Marketplace at your own fork — otherwise the next "update" silently
 reverts your changes.
-
-### Upstream
-
-The protocol work is also submitted upstream as
-[acalcutt/oupes-mega-ble-hass#13](https://github.com/acalcutt/oupes-mega-ble-hass/pull/13).
-If it is ever merged, upstream wins and this fork becomes redundant — that is the
-intended outcome, not a rivalry.
 
 ## Quick Start
 
@@ -557,7 +550,7 @@ immediately — nothing on the station is touched.
 cloud reports that product ID and it is routed to a series' code path — it is a
 prediction, not a result. The Guardian / `WP` family's actual BLE behaviour — the
 `md5(userId)[:10]` derivation, the auth sequence, the packed-telemetry quirks that
-make `parse_wp_stream()` miss everything — was established by **this fork's**
+make `parse_wp_stream()` miss everything — was established by **@bandit8623's**
 measurements on a Guardian 6000 V2; before it, no public implementation paired one.
 If your station carries an untested product ID and this integration works (or
 doesn't), that is a data point nobody has — see the compatibility note below.
@@ -638,5 +631,5 @@ The [`debug_info/`](debug_info/) directory contains standalone tools:
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for the original copyright notice, which this fork
+MIT — see [LICENSE](LICENSE) for the original copyright notice, which this repository
 retains unmodified. Contributions here are offered under the same terms.
