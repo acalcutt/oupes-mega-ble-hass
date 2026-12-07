@@ -1,3 +1,12 @@
+## 2.0.18 - 2026-12-06
+
+* Battery Charge no longer flips between 100 % and 32 %. Measured on issue #18 with 2.0.17: every one
+  of 131 Bluetooth frames read 100 %, while the LAN channel reported 32 % for the same attribute - and
+  because a poll that happened to omit that attribute let the LAN value in, the UI showed 32 % until
+  the next BLE frame. Any attribute Bluetooth has ever reported is now authoritative: the LAN channel
+  cannot supply it at all. (The two channels genuinely disagree here - 32 % looks like the internal
+  pack, 100 % the combined total - so preferring Bluetooth is also the honest choice.)
+
 ## 2.0.17 - 2026-12-06
 
 * Expansion-pack values are held between frames. Measured on issue #18: ten pack frames in eight

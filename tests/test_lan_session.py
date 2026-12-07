@@ -113,3 +113,14 @@ def test_pack_values_are_held_between_sparse_frames():
     body = src[src.index("def _merge_pack_hold"):src.index("async def _async_update_data")]
     assert "self.stale_timeout.total_seconds()" in body
     assert "self._ext_battery_hold[slot] = (now, dict(values))" in body
+
+
+def test_bluetooth_wins_outright_over_lan():
+    """His 2.0.17 run: every one of 131 BLE frames read Battery Charge 100 %, and the UI still
+    flipped to 32 % — because a poll that omitted attr 3 let the LAN value in, and setdefault kept
+    it until the next BLE frame. An attribute Bluetooth has ever reported must never be supplied by
+    the LAN channel."""
+    src = (ROOT / "coordinator.py").read_text(encoding="utf-8")
+    assert "self._ble_attrs_seen: set[int] = set()" in src
+    assert src.count("self._ble_attrs_seen.add(attr)") == 2, "both BLE apply paths must record"
+    assert "if attr in self._ble_attrs_seen:" in src

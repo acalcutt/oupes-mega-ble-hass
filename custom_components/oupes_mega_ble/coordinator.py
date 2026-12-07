@@ -276,6 +276,11 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # even though the data was fine. Hold the last values for the same window as the stale
         # timeout, which is what "stale" already means for every other sensor.
         self._ext_battery_hold: dict[int, tuple[float, dict[int, int]]] = {}
+        # Attributes Bluetooth has ever produced. The LAN channel disagrees with it on Battery
+        # Charge - 32 % over TCP while every BLE frame in the same run says 100 % - and setdefault
+        # was not enough, because a poll that happens to omit an attribute let the LAN value in and
+        # it survived until the next BLE frame. A value Bluetooth has ever reported wins outright.
+        self._ble_attrs_seen: set[int] = set()
         # How many SoC values the plausibility guard has refused since HA
         # started (see protocol.SOC_PLAUSIBLE_MAX). Published as an attribute
         # on Combined Battery Reserve: a line held flat by the guard and a
@@ -1121,6 +1126,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                             ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
                 elif attr != 101:
                     attrs[attr] = val
+                    self._ble_attrs_seen.add(attr)
                     if attr == 30:
                         attrs["last_runtime_min"] = min(val, self._runtime_max_minutes)
 
@@ -1398,6 +1404,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 # 100 % - and overwriting a fresh BLE value with a LAN one would make that flicker
                 # ours. LAN only fills attributes BLE is not currently providing.
                 for attr, val in attrs.items():
+                    if attr in self._ble_attrs_seen:
+                        continue  # Bluetooth is authoritative for this attribute
                     merged.setdefault(attr, val)
                 live["attrs"] = merged
                 live["ext_batteries"] = live.get("ext_batteries") or {}
@@ -1516,6 +1524,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                             ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
                 elif attr != 101:
                     attrs[attr] = val
+                    self._ble_attrs_seen.add(attr)
                     if attr == 30:
                         attrs["last_runtime_min"] = min(val, self._runtime_max_minutes)
 
