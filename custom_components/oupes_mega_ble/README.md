@@ -720,7 +720,7 @@ wrong user ID re-derives a wrong key and the station drops the link within secon
   is no key to capture.
 - On the older **`TT` (Mega)** stations the key is written during pairing, so two units on
   the same account can carry different keys. That per-unit behaviour comes from the pairing
-  procedure; this fork has not measured that family.
+  procedure; it has not been measured on that family here.
 
 > **Note:** If the Cleanergy app runs before login completes, it falls back to
 > uid `"0"` (giving key `cfcd208495`). This can happen if the app is opened
@@ -817,7 +817,7 @@ and WiFi remains unconfigured.
 
 If the device is already paired and you need to recover the key:
 
-**ADB logcat (reported for older stations; not reproduced in this fork):** Connect your
+**ADB logcat (reported for older stations; not reproduced here):** Connect your
 Android phone via USB with USB debugging enabled, then:
 
 ```
