@@ -189,10 +189,11 @@ def test_the_device_key_is_never_logged():
 
 
 def test_query_set_matches_the_ble_attribute_ids():
-    from custom_components.oupes_mega_ble.protocol import ATTR_MAP
+    from custom_components.oupes_mega_ble.protocol import ATTR_MAP, EXT_BATTERY_MAP
 
     asked = {attr for group in T.QUERY_GROUPS for attr in group}
-    unknown = asked - set(ATTR_MAP)
+    # 78/79/80 are expansion-pack attributes: mapped in EXT_BATTERY_MAP, not ATTR_MAP.
+    unknown = asked - set(ATTR_MAP) - set(EXT_BATTERY_MAP)
     assert not unknown, f"the TCP path asks for attributes this integration cannot map: {unknown}"
     assert T.REQUIRED_ATTRS <= asked
 
