@@ -2,50 +2,77 @@
   "options": {
     "step": {
       "init": {
-        "title": "OUPES Mega Options",
+        "title": "OUPES Options",
         "data": {
           "device_key": "Device Key",
           "continuous_connection": "Continuous BLE connection",
           "poll_interval": "Poll interval (seconds)",
+          "live_push_interval": "Live update throttle (seconds)",
           "stale_timeout": "Stale timeout (minutes)",
+          "runtime_max_minutes": "Runtime noise filter (minutes)",
           "debug_attr_logging": "Debug: log all attribute values to CSV",
           "debug_raw_logging": "Debug: log raw BLE packets to CSV",
           "open_id": "Cloud openId (Guardian / D5 V2 only)",
-          "user_id": "Cloud userId (Guardian / D5 V2 only)"
+          "user_id": "Cloud userId (Guardian / D5 V2 only)",
+          "cloud_email": "Cleanergy email — optional, used once, not saved",
+          "cloud_password": "Cleanergy password — optional, used once, not saved",
+          "remember_cloud_login": "Remember the Cleanergy login",
+          "claim_on_connect": "Experimental: replay app claim on connect",
+          "force_identity": "Experimental: send identity frames on this family",
+          "poke_keepalive": "Experimental: send app keepalive pokes",
+          "token_auth": "Experimental: send app token AUTH (0xA3)",
+          "query_telemetry": "Experimental: also query the reading dpids",
+          "lan_session": "Also hold a LAN session (helps some stations stream BLE)",
+          "tcp_host": "Station IP on your LAN",
+          "tcp_port": "Station TCP port"
         },
         "data_description": {
-          "device_key": "10-character hex key unique to your device (e.g. bd236b1695). You can override it here if needed.",
+          "device_key": "10-character hex init token. On a Guardian / D5 V2 it is md5(user ID)[:10] and is shared by every station on your account, so it is not unique to one device. Overriding it here without re-pairing the station breaks the link: the station checks the key it was actually paired with.",
           "continuous_connection": "Keep the Bluetooth connection open permanently instead of polling every 30 seconds. Captures infrequent sensor updates (e.g. battery voltage) but blocks the official app from connecting at the same time.",
           "poll_interval": "How often (in seconds) to connect and pull sensor data when not using continuous mode. Range: 10–600. Default: 30.",
+          "live_push_interval": "In continuous mode, data received from the station reaches Home Assistant within this many seconds of arriving. Packets are never delayed to make bursts look even: this only sets the shortest gap between two updates, so the station's own telemetry pace (about 2-3 s when values change) still rules. Only used while the continuous BLE connection is up; it does not affect the Poll interval. Don't want fast updates? Raise it - 5 or 10 gives the cards a calmer cadence and nothing else changes. Range: 1-30. Default: 1.",
           "stale_timeout": "How long (in minutes) to keep showing the last known values after a failed poll before marking entities as unavailable. Range: 1–120. Default: 15.",
+          "runtime_max_minutes": "Maximum plausible runtime value in minutes. When firmware reports a value above this (e.g. during charging or idle), the sensor is clamped to this value instead of going Unknown. Default: 5940 (99 h). Increase if you have a large device stack capable of genuine runtimes over 99 h.",
           "debug_attr_logging": "Log parsed attribute values with packet classification to a CSV in your HA config folder. Includes direction (TX/RX), command type (cmd1/cmd2_resp/cmd3_resp), packet index, and parsed values.",
           "debug_raw_logging": "Log every raw BLE packet (TX and RX) with direction and command classification to a CSV in your HA config folder. Useful for diagnosing missing settings responses.",
           "open_id": "Only for stations that advertise the BLE name WP - the Guardian / D5 V2 family, e.g. the Guardian 6000 V2. Enter the openId of the Cleanergy/OUPES account that owns the station (it is in the cloud device record). Leave empty for TT stations such as the Mega 1.",
-          "user_id": "Numeric user id of the same Cleanergy/OUPES account, returned by the cloud login. Required together with the openId on WP stations; leave at 0 for TT stations. Changing either value re-pairs the station."
-        }
+          "user_id": "The five-digit number of the Cleanergy/OUPES account this station was paired with. In the Cleanergy app it is on the Profile tab, behind the Settings cog; this integration's 'Pairing Code' sensor shows it too (enable it under the device's entities if you want it on screen). Leave at 0 for TT (Mega) stations, which do not use one. Changing it re-pairs the station.",
+          "cloud_email": "Fill both cloud fields to have openId and userId read from the vendor cloud for you. Used for that single request only: the options this dialog writes are built field by field, and the cloud fields are not among them, so they cannot land in Home Assistant's .storage or in a backup. Home Assistant's own debug logging may still echo form input — if that matters to you, leave these blank and fill in openId and userId above instead. Either route ends up identical.",
+          "cloud_password": "Sent over plain HTTP (the vendor offers no HTTPS endpoint) and discarded after the request. Nothing in this integration retains it.",
+          "remember_cloud_login": "Stores the account email and password in this config entry so the read-only cloud features (firmware version, update check, scheduled-task list) can refresh without asking again. They are kept in Home Assistant's own storage in plain text and are included in any backup you take of this installation. Leave off to keep them out of the entry entirely; the two fields above are then used for one request only.",
+          "claim_on_connect": "Experimental, default off. Replays the vendor app's claim sequence with this entry's key on every connect: ownership of a station transfers to whoever runs the claim, and an owner is answered with tagged unicast frames instead of the untagged broadcast. For field-testing dead-signature stations only; turn it off again once the behaviour is understood.",
+          "force_identity": "Experimental, default off. Sends identity/AUTH frames even on families that do not use them (the inverse of the 2.0.6 gate). For field-testing only.",
+          "poke_keepalive": "Experimental, default off. Sends the vendor app's poke/keepalive frames once per connect, to test whether the ~28 s link cycle is an idle drop the app avoids.",
+          "token_auth": "Experimental, default off. Sends the vendor app's token-bearing AUTH frame (opcode 0xA3, one stable 30-character token) at every connect - the frame the app sends when it is talking to a station it has a token for. That is the only behaviour so far seen to make a Mega answer with readable frames (10-15 s after an app session, issues #17/#18). For field-testing only; turn it off once the behaviour is understood.",
+          "query_telemetry": "Experimental, default off. The periodic query list only asks for settings attributes (41/45/46/47/49/58/63/105 on this family); the readings (battery %, watts, temperature, runtime) are assumed to be pushed, and some firmware never pushes them. This switch also asks for them. Use together with the claim switch: a station that only answers queries looks permanently silent otherwise.",
+          "lan_session": "Read-only. Some stations only stream real BLE telemetry while something holds a network session - leaving the vendor app open on wifi makes Home Assistant's BLE sensors work. This keeps an equivalent session from Home Assistant instead. Writes nothing to the station. Leave off unless a LAN address is filled in.",
+          "tcp_host": "The station's address on your own network, e.g. 192.168.2.50. Leave empty to not use this feature.",
+          "tcp_port": "5555 on every unit seen so far."
+        },
+        "description": "Your Cleanergy email and password are **not saved anywhere.** They are sent to the vendor once, to look up openId and userId, and then dropped — this integration stores only the values it reads back. Omit them and nothing changes except that you type those two values yourself.\n\nNote that the vendor API is plain HTTP with no HTTPS endpoint, so the credentials cross the network unencrypted, exactly as they do in the official app.\n\nThe identity stored here was {identity_source}."
       }
     },
     "error": {
+      "cloud_identity_login_failed": "Sign-in to the Cleanergy cloud failed. Check the email and password, or go back and choose a different method. Credentials are used once and never stored.",
+      "cloud_identity_no_open_id": "Signed in and found the station, but the vendor's records for it did not include the numeric user ID that the Bluetooth key is derived from. The Home Assistant log names the fields that were present, so you can tell an account without one from a vendor that renamed the field. If you know the number, type it in above; if not, switch back and enter a device key you already have.",
+      "cloud_identity_no_user_id": "Signed in and found the station, but the numeric account id (userId) could not be read from the response. Try again; if it keeps happening, enter openId and userId yourself instead.",
+      "cloud_identity_not_bound": "This station is not in that account's device list. Add it in the Cleanergy app first — a Guardian / D5 V2 only carries the account identity after the app has bound it — then try again.",
       "invalid_device_key": "Device key must be exactly 10 hexadecimal characters (e.g. bd236b1695).",
-      "invalid_open_id": "openId must be plain ASCII and at most 32 characters.",
-      "invalid_user_id": "userId must be a positive number not larger than 1099511627775."
+      "invalid_open_id": "openId must be 32 ASCII characters or fewer - that is all the station's AUTH frame can carry.",
+      "invalid_user_id": "That is not a usable user ID. It is the numeric id of the Cleanergy account the station was paired with, and it is not shown anywhere in the Cleanergy app. An existing entry in Home Assistant reports it - open the cog on the OUPES card, then Configure - and a vendor password login returns it as `uid`."
     }
   },
   "config": {
     "step": {
       "user": {
-        "title": "OUPES Power Station BLE",
-        "description": "Enter the Bluetooth MAC address of your OUPES Mega device. The device advertises via BLE as **TT**. If a device was already found nearby it will be pre-filled below.",
-        "data": {
-          "address": "Bluetooth MAC Address",
-          "name": "Device Name"
-        },
-        "data_description": {
-          "address": "Example: 8C:D0:B2:A7:EC:AF"
+        "title": "Add an OUPES station",
+        "menu_options": {
+          "ble": "Bluetooth (BLE) — all stations; required for Guardian / D5 V2",
+          "tcp": "LAN (TCP port 5555) — Mega family"
         }
       },
       "bluetooth_confirm": {
-        "title": "OUPES Power Station BLE",
+        "title": "OUPES Guardian 6000 V2 BLE",
         "description": "Found **{name}** ({address}) nearby.\n\nDevice ID: `{device_id}`\n\nClick **Submit** to continue with setup."
       },
       "choose_method": {
@@ -57,26 +84,41 @@
       },
       "create_key": {
         "title": "Create New Device Key",
-        "description": "This will pair **{name}** ({address}) with a new device key over Bluetooth.\n\n**Before clicking Submit:**\n1. Press and hold the **IoT button** on the device for **5 seconds**\n2. Wait until the indicator light **flashes rapidly** (factory reset complete)\n3. The device is now in pairing mode\n\nA random key has been generated below. You can change it or leave the default. Pairing takes about 20 seconds.\n\n**WiFi credentials (optional):** If you want the device to connect to your WiFi network after pairing, enter your 2.4 GHz network name and password below.",
+        "description": "This will pair **{name}** ({address}) with a new device key over Bluetooth.\n\n**Before clicking Submit:**\n1. Press and hold the **IoT button** on the device for **5 seconds**\n2. Wait until the indicator light **flashes rapidly** (factory reset complete)\n3. The IoT module (Wi-Fi/BLE) will turn off — **press the IoT button once to turn it back on**\n4. The device is now in pairing mode\n\n\n**One more thing before Submit:** close the Cleanergy app and switch the phone's Bluetooth off. The station serves a single Bluetooth client, so an app still holding it fails this step in a way that looks like a broken integration. And once pairing succeeds the app stops reporting this station until you re-add it - Home Assistant has just written a different key over the one the app stored.\nA random key has been generated below. You can change it or leave the default. Pairing takes about 20 seconds.\n\n**WiFi credentials:** these are only used to hand your network to the device so the **vendor app and cloud** can reach it. Home Assistant talks to the device over Bluetooth either way, so leaving both fields blank is the normal choice - and Guardian / D5 V2 devices do not accept them at all.",
         "data": {
           "device_key": "Device Key (10 hex characters)",
           "wifi_ssid": "WiFi Network Name (SSID)",
-          "wifi_psk": "WiFi Password"
+          "wifi_psk": "WiFi Password",
+          "go_back": "← Go back and choose a different method"
         },
         "data_description": {
           "device_key": "A random key has been pre-filled. You can keep it or enter your own 10-character hex key.",
-          "wifi_ssid": "Optional. The name of your 2.4 GHz WiFi network. Leave blank to skip WiFi provisioning.",
-          "wifi_psk": "Optional. The password for your WiFi network."
+          "wifi_ssid": "Only used to hand your network to the station so the **vendor app and cloud** can reach it. Home Assistant keeps using Bluetooth afterwards, so leaving this blank costs you nothing. **Not available on Guardian / D5 V2 stations.**",
+          "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses.",
+          "go_back": "Check this and click Submit to return to the method selection screen."
+        }
+      },
+      "account_number": {
+        "title": "Your Cleanergy User ID",
+        "description": "Enter the Cleanergy user ID that **{name}** was paired with, and Home Assistant derives the binding key from it.\n\nThe Cleanergy app does not display this number anywhere, so do not spend the evening looking for a screen. If this entry was set up with the cloud sign-in, Home Assistant already fetched the value and you will not need this screen; an existing entry that used that sign-in shows it in the **Cloud userId** field under **Configure** (the cog on the OUPES card). An entry built from a hand-entered device key has never learned it.\n\nThe station was written with that number and a key generated from it when the app paired it, so this is the only value needed - no device key to capture, and no cloud lookup. You can leave the app installed but closed: the station answers one Bluetooth client at a time, and Home Assistant keeps that connection open continuously. Removing the station from the app can wipe that pairing - it did on the station tested here - and nothing on this screen needs you to do it.",
+        "data": {
+          "user_id": "User ID",
+          "go_back": "← Go back and choose a different method"
+        },
+        "data_description": {
+          "go_back": "Check this and click Submit to return to the method selection screen."
         }
       },
       "existing_key": {
         "title": "Enter Existing Device Key",
-        "description": "Enter the 10-character hex device key for **{name}** ({address}).\n\nYou can find this key by:\n- Running `adb logcat | findstr 8888888888888888888` while opening the Cleanergy app\n- Checking a btsnoop/PCAPdroid capture of the Cleanergy app traffic\n- Using the Cleanergy cloud API via the PowerShell script in the README",
+        "description": "Enter the device key for **{name}** ({address}): exactly 10 hex characters. This form checks the length and the character set before anything is sent to the station.\n\nOn a Guardian / D5 V2 station there is no key to hunt for. The Cleanergy app generates it as `md5(user ID)` truncated to 10 characters, so one command reproduces it:\n\n`python -c \"import hashlib;print(hashlib.md5(b'24680').hexdigest()[:10])\"`\n\nGoing back and choosing **Use my Cleanergy user ID** does that derivation for you, which is usually the easier route. Your user ID does not belong in this field: it is a short decimal number - five digits on the account measured here - and a decimal user ID is not 10 hex characters, so the form refuses it.\n\nUse this option when the key genuinely is something else: a value you captured from a Bluetooth log, or a station whose key is not that derivation, which has not been observed on this firmware family.",
         "data": {
-          "device_key": "Device Key"
+          "device_key": "Device Key",
+          "go_back": "← Go back and choose a different method"
         },
         "data_description": {
-          "device_key": "10-character hex key unique to your device (e.g. bd236b1695)."
+          "device_key": "Exactly 10 hex characters (digits 0-9 and letters a-f), for example 9256f177e0. On a Guardian / D5 V2 it is md5(user ID)[:10], so every station on your account shares the same key - it is not unique to one device. Your five-digit user ID does not go in this field.",
+          "go_back": "Check this and click Submit to return to the method selection screen."
         }
       },
       "cloud_login": {
@@ -84,16 +126,25 @@
         "description": "Log in with your Cleanergy app credentials to automatically fetch the device key for **{name}** ({address}).\n\nYour credentials are used **once** to retrieve the key and are **not stored**.\n\n⚠️ The Cleanergy API uses unencrypted HTTP — this mirrors the official app's own behaviour.",
         "data": {
           "cloud_email": "Cleanergy Email",
-          "cloud_password": "Cleanergy Password"
+          "cloud_password": "Cleanergy Password",
+          "go_back": "← Go back and choose a different method"
         },
         "data_description": {
           "cloud_email": "The email address you use to log in to the Cleanergy app.",
-          "cloud_password": "Your Cleanergy app password. Used once, not stored."
+          "cloud_password": "Used to fetch this station's device key once, and not saved by this integration — only the device key it retrieves is kept. The vendor API is plain HTTP with no HTTPS endpoint, so the password crosses the network unencrypted, as it does in the official app.",
+          "go_back": "Check this and click Submit to return to the method selection screen."
         }
       },
       "pairing": {
         "title": "Pairing in progress…",
         "description": "Pairing with **{name}** ({address}). This takes about 20 seconds.\n\nPlease wait…"
+      },
+      "save_code": {
+        "title": "Save your pairing code",
+        "description": "**{code}**\n\nThis five-digit number is the only thing needed to add **{name}** again later - after a Home Assistant rebuild, an integration reinstall, or if the Cleanergy app stops working. It is not your email address, and it is not stored anywhere you can recover it from except your own notes.\n\nWrite it down somewhere you keep credentials. Setup can't finish until you confirm you have it.\n\nDo not factory-reset the station or remove it from the Cleanergy app. Both make the station forget the pairing it was given, and after that only the app can bind it again - the code re-adds Home Assistant, it cannot re-pair a station that has lost its pairing.",
+        "data": {
+          "code_saved": "I have saved this number"
+        }
       },
       "pairing_complete": {
         "title": "Pairing successful!",
@@ -101,7 +152,7 @@
       },
       "reconfigure": {
         "title": "Re-pair / Reconfigure Device",
-        "description": "Re-pair **{name}** ({address}) without removing it from Home Assistant — all entity IDs and history are kept.\n\n**Just fixing the connection?** Leave *Re-run BLE pairing* unchecked and fill in your WiFi details. The stored device key and credentials are pushed to the device over Bluetooth without a factory reset.\n\n**Full re-pair?** Tick *Re-run BLE pairing* and put the device into pairing mode first:\n1. Press and hold the **IoT button** for **5 seconds**\n2. Wait until the indicator light **flashes rapidly** (factory reset complete)\n3. The IoT module (Wi-Fi/BLE) will turn off — **press the IoT button once to turn it back on**\n\nThe device is re-claimed with the key below, so it stays the same device to Home Assistant.",
+        "description": "Re-pair **{name}** ({address}) without removing it from Home Assistant — all entity IDs and history are kept.\n\n**Just re-sending credentials?** Leave *Re-run BLE pairing* unchecked and fill in your WiFi details: the stored device key and credentials are pushed over Bluetooth without a factory reset. Guardian / D5 V2 devices cannot take WiFi credentials this way, so on those, tick *Re-run BLE pairing* instead.\n\n**Full re-pair?** Tick *Re-run BLE pairing* and put the device into pairing mode first:\n1. Press and hold the **IoT button** for **5 seconds**\n2. Wait until the indicator light **flashes rapidly** (factory reset complete)\n3. The IoT module (Wi-Fi/BLE) will turn off — **press the IoT button once to turn it back on**\n\nThe device is re-claimed with the key below, so it stays the same device to Home Assistant.",
         "data": {
           "name": "Device Name",
           "address": "Bluetooth MAC Address",
@@ -115,8 +166,8 @@
           "address": "Example: 8C:D0:B2:A7:EC:AF. Only change this if the device's Bluetooth address actually changed.",
           "device_key": "The existing 10-character hex key is pre-filled. Keep it to re-pair as the same device; change it only if you want to program a new key.",
           "rerun_pairing": "Runs the full claim sequence (about 20 seconds). The device must be in pairing mode. Leave unchecked to only re-send credentials.",
-          "wifi_ssid": "Optional. The name of your 2.4 GHz WiFi network. Leave blank to skip WiFi provisioning.",
-          "wifi_psk": "Optional. The password for your WiFi network."
+          "wifi_ssid": "Only used to hand your network to the station so the **vendor app and cloud** can reach it. Home Assistant keeps using Bluetooth afterwards, so leaving this blank costs you nothing. **Not available on Guardian / D5 V2 stations.**",
+          "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses."
         }
       },
       "reconfigure_pairing": {
@@ -129,16 +180,74 @@
         "data": {
           "continuous_connection": "Continuous BLE connection (recommended)",
           "poll_interval": "Poll interval (seconds)",
+          "live_push_interval": "Live update throttle (seconds)",
           "stale_timeout": "Stale timeout (minutes)",
+          "runtime_max_minutes": "Runtime noise filter (minutes)",
           "debug_attr_logging": "Debug: log parsed attribute values to CSV",
-          "debug_raw_logging": "Debug: log raw BLE packets to CSV"
+          "debug_raw_logging": "Debug: log raw BLE packets to CSV",
+          "go_back": "← Go back and choose a different method"
         },
         "data_description": {
           "continuous_connection": "Keep the Bluetooth connection open permanently instead of polling. Recommended for reliable sensor data. Prevents the official Cleanergy app from connecting at the same time.",
           "poll_interval": "How often (in seconds) to connect and pull sensor data when not using continuous mode. Range: 10–600. Default: 30.",
+          "live_push_interval": "In continuous mode, data received from the station reaches Home Assistant within this many seconds of arriving. Packets are never delayed to make bursts look even: this only sets the shortest gap between two updates, so the station's own telemetry pace (about 2-3 s when values change) still rules. Only used while the continuous BLE connection is up; it does not affect the Poll interval. Don't want fast updates? Raise it - 5 or 10 gives the cards a calmer cadence and nothing else changes. Range: 1-30. Default: 1.",
           "stale_timeout": "How long (in minutes) to keep showing the last known values after a failed poll before marking entities as unavailable. Range: 1–120. Default: 15.",
+          "runtime_max_minutes": "Maximum plausible runtime value in minutes. When firmware reports a value above this (e.g. during charging or idle), the sensor is clamped to this value instead of going Unknown. Default: 5940 (99 h). Increase if you have a large device stack capable of genuine runtimes over 99 h.",
           "debug_attr_logging": "Log parsed attribute values with packet classification to a CSV in your HA config folder. Includes direction (TX/RX), command type, packet index, and parsed values.",
-          "debug_raw_logging": "Log every raw BLE packet (TX and RX) with direction and command classification to a CSV in your HA config folder. Useful for diagnosing missing settings responses."
+          "debug_raw_logging": "Log every raw BLE packet (TX and RX) with direction and command classification to a CSV in your HA config folder. Useful for diagnosing missing settings responses.",
+          "go_back": "Check this and click Submit to return to the method selection screen."
+        }
+      },
+      "identity": {
+        "title": "Account identity",
+        "description": "The {name} family (Guardian / D5 V2) puts your account identity inside the Bluetooth authentication frame, so the station cannot be used without it. Home Assistant could not recover it from your OUPES / Cleanergy cloud account, usually because the station is not currently added to that account. Easiest fix: go back, add the station in the Cleanergy app first, and fetch it automatically. Otherwise enter the two values below, read from the device record of the account the station belongs to.",
+        "data": {
+          "open_id": "Open ID (optional, not checked by the station)",
+          "user_id": "userId"
+        },
+        "data_description": {
+          "open_id": "The station's openId as stored in its cloud device record - up to 32 characters. It is not the Bluetooth pairing code and not the device key.",
+          "user_id": "The numeric account id the station belongs to (0 for a Mega station)."
+        }
+      },
+      "local_claim": {
+        "title": "Claim without a cloud account",
+        "description": "{name} will be claimed with an identity generated here on your machine: a device key, an openId and an account id, all written into the station over Bluetooth. Nothing is sent to OUPES / Cleanergy, no account or password is needed, and the station works with no internet at all.\n\nThis only works on a **factory-reset** station - hold the IoT button for 5 seconds until it flashes rapidly. A station still bound to an app rejects it, because it already stores someone else's identity; use the Cleanergy cloud method for those.\n\nBefore you continue, understand what this costs: these values exist only in Home Assistant and cannot be looked up in the vendor cloud, and if the official app binds this station later it overwrites them. Undoing it means factory-resetting the station and adding it in the app.",
+        "data": {
+          "confirm_local_claim": "This station is factory-reset, and I accept that the official app will no longer control it",
+          "go_back": "Go back"
+        }
+      },
+      "tcp": {
+        "title": "LAN (TCP)",
+        "description": "Read the station over your own network instead of Bluetooth.\n\nThe station runs a small server on port 5555 (usually) which answers with the same measurements the Bluetooth path does. Two things are needed from the vendor cloud record: the **device id** and the **device key** — the same pair another integration asks for.\n\nClose the Cleanergy app while Home Assistant is polling: the station serves one client at a time. The port must be reachable from Home Assistant (same network, or routed over a VPN).",
+        "data": {
+          "tcp_host": "IP address or hostname",
+          "tcp_port": "TCP port",
+          "device_id": "Device ID (from the cloud record)",
+          "device_key": "Device key (from the cloud record)",
+          "name": "Name (used for entity ids)",
+          "product_id": "Product id (optional, e.g. O44A5o — improves model-specific sensors)"
+        },
+        "data_description": {
+          "tcp_host": "The station's address on your LAN, e.g. 192.168.2.50. Give it a DHCP reservation: a new address only affects reconnecting, not the entities.",
+          "tcp_port": "5555 on every unit seen so far. Change it only if the station was configured otherwise.",
+          "device_id": "Returned by the vendor API for this station. It is also what the entry is keyed by, so changing the IP later keeps every entity.",
+          "device_key": "Returned by the vendor API for this station. The station rejects a subscription with a wrong key.",
+          "name": "Becomes the entity id prefix. Renaming it later renames every entity id, so pick the final name now.",
+          "product_id": "Optional. Leave empty if unknown; some model-specific sensors (stored energy, ETAs) only appear when the product id is known."
+        }
+      },
+      "ble_manual": {
+        "title": "Add a station over Bluetooth",
+        "description": "Enter the station's Bluetooth address (or pick the one that was discovered) and the name to use.",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Name (used for entity ids)"
+        },
+        "data_description": {
+          "address": "MAC address of the station, e.g. C0:5D:89:3E:B3:72. It is usually pre-filled from the Bluetooth scan.",
+          "name": "Becomes the entity id prefix. Renaming it later renames every entity id, so pick the final name now."
         }
       }
     },
@@ -151,14 +260,55 @@
       "reconfigure_successful": "Device updated successfully."
     },
     "error": {
-      "invalid_address": "Invalid Bluetooth MAC address format. Use XX:XX:XX:XX:XX:XX.",
+      "must_confirm": "Tick the box to confirm you have saved the pairing code.",
       "already_configured_address": "Another OUPES Mega entry already uses that Bluetooth address.",
+      "cloud_identity_login_failed": "Sign-in to the Cleanergy cloud failed. Check the email and password, or go back and choose a different method. Credentials are used once and never stored.",
+      "cloud_identity_no_open_id": "Signed in and found the station, but the vendor's records for it did not include the numeric user ID that the Bluetooth key is derived from. The Home Assistant log names the fields that were present, so you can tell an account without one from a vendor that renamed the field. If you know the number, type it in above; if not, switch back and enter a device key you already have.",
+      "cloud_identity_no_user_id": "Signed in and found the station, but the numeric account id (userId) could not be read from the response. Try again; if it keeps happening, enter openId and userId yourself instead.",
+      "cloud_identity_not_bound": "This station is not in that account's device list. Add it in the Cleanergy app first — a Guardian / D5 V2 only carries the account identity after the app has bound it — then try again.",
+      "cloud_login_failed": "Cloud login failed. Check the email and password, and make sure this is the account the station was added to. You can also go back and try a different method.",
+      "confirm_required": "Tick the box to confirm the station is factory-reset.",
+      "invalid_address": "Invalid Bluetooth MAC address format. Use XX:XX:XX:XX:XX:XX.",
       "invalid_device_key": "Device key must be exactly 10 hexadecimal characters (e.g. bd236b1695).",
-      "cloud_login_failed": "Cloud login failed. Check your Cleanergy email and password, or go back and try a different method.",
-      "no_device_key": "A device key is required. Go back and choose a method to provide it.",
-      "pairing_device_not_found": "Device not found via Bluetooth. Make sure the device is powered on, in range, and in pairing mode (hold IoT button 5 seconds until rapid flash).",
+      "invalid_open_id": "openId must be at most 32 characters - it is written into a fixed-size field of the authentication packet.",
+      "invalid_user_id": "That is not a usable user ID. It is the numeric id of the Cleanergy account the station was paired with, and it is not shown anywhere in the Cleanergy app. An existing entry in Home Assistant reports it - open the cog on the OUPES card, then Configure - and a vendor password login returns it as `uid`.",
       "pairing_connection_failed": "Could not connect to the device. Make sure no other app (e.g. Cleanergy) is connected and the device is in pairing mode.",
-      "pairing_timeout": "Pairing did not complete. Try again — make sure the device is in pairing mode (hold IoT button 5 seconds until rapid flash). The device may need a moment after the reset before it accepts pairing."
+      "pairing_device_not_found": "Device not found via Bluetooth. Make sure the device is powered on, in range, and in pairing mode (hold IoT button 5 seconds until rapid flash).",
+      "pairing_timeout": "Pairing did not complete. Try again — make sure the device is in pairing mode (hold IoT button 5 seconds until rapid flash). The device may need a moment after the reset before it accepts pairing.",
+      "wifi_unsupported_guardian": "Guardian / D5 V2 stations cannot be handed WiFi credentials over Bluetooth. The frame that carries your account identity and the frame that carries a network name are two different packets, and the station only accepts the identity one - so filling this in is what breaks the pairing. Leave it blank: Home Assistant talks Bluetooth, and the station does not need WiFi to work. If this appeared while reconfiguring, clear the network fields or tick *Re-run BLE pairing*.",
+      "tcp_host_required": "Enter the station's IP address or hostname.",
+      "tcp_port_invalid": "The port must be between 1 and 65535. Most stations use 5555.",
+      "tcp_device_id_required": "Enter the device id from the vendor cloud record.",
+      "tcp_device_key_required": "Enter the device key from the vendor cloud record.",
+      "tcp_rejected": "The station rejected the subscription: the device id or device key does not match.",
+      "tcp_cannot_connect": "Nothing answered on that address and port. Check the station is powered, on the same network, and that the Cleanergy app is not connected to it."
+    }
+  },
+  "issues": {
+    "save_pairing_code": {
+      "title": "Save the OUPES pairing code",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Your pairing code",
+            "description": "**Your pairing code is `{code}`.** Write it down somewhere safe now - Home Assistant cannot show it to you if this config entry is ever lost, and the code alone can re-add **{name}** without the Cleanergy app.\n\nDo not factory-reset the station or remove it from the Cleanergy app. Both make the station forget its pairing, and after that only the app can bind it again - this code re-adds Home Assistant, it cannot re-pair a station that has lost its pairing.\n\nType the five-digit number above to confirm you have saved it.",
+            "data": {
+              "code": "Pairing code"
+            }
+          }
+        },
+        "error": {
+          "code_mismatch": "That does not match the stored code. It is the five-digit number from the Cleanergy app's Settings page, not an email address."
+        }
+      }
+    },
+    "station_refuses_key": {
+      "title": "Station refuses this pairing",
+      "description": "**{name}** answers every connection with its refusal frame (`03 80 01 01 01`) and then drops the link, so no data can be read. The station is holding a different (user id, key) pair than this entry stores.\n\nMeasured on a Guardian 6000 V2 (2026-12-03): the only thing that fixes this is adding the station again in the Cleanergy app. When added, the app writes its pair to the station and the entry's stored key matches it, so Home Assistant starts reading again within seconds - reload this integration afterwards. No factory reset and no changes to this entry are needed.\n\nThis issue clears itself on the first successful poll."
+    },
+    "report_problem": {
+      "title": "Report an OUPES problem",
+      "description": "You pressed **Report a problem** on **{name}**, so this banner is here to stay until the report is filed.\n\n1. [Open the GitHub issue]({url}) - this station's details are already filled in.\n2. Describe what is wrong in one or two lines.\n3. Attach the diagnostics file: **Settings -> Devices & services -> OUPES -> the entry -> Download diagnostics**. It is already redacted and makes most questions answerable in one round trip.\n\nNothing has been sent anywhere; the issue is only posted when you submit it yourself.\n\nPlain link, copy-paste if the link above does not open: {url}"
     }
   }
 }

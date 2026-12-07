@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import logging
+import threading as _threading
 import time as _time
+import traceback as _traceback
+from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -14,18 +18,57 @@ from bleak_retry_connector import establish_connection
 
 from homeassistant.components.bluetooth import async_ble_device_from_address
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .cloud_api import (
+    async_cloud_login_info,
+    async_cloud_refresh_token,
+    async_fetch_bound_devices,
+    async_fetch_firmware_status,
+    async_fetch_timing_list,
+)
+from .cloud_parse import ota_is_newer, parse_ota_manifest, parse_timing_list, timing_summary
 from .const import (
     ATTR78_RUNTIME_MAX,
+    CONF_CLAIM_ON_CONNECT,
+    CONF_CLOUD_EMAIL,
+    CONF_CLOUD_PASSWORD,
+    CONF_DEVICE_KEY,
+    CONF_FORCE_IDENTITY,
+    CONF_LAN_SESSION,
+    CONF_POKE_KEEPALIVE,
+    CONF_QUERY_TELEMETRY,
+    CONF_REMEMBER_CLOUD,
+    CONF_TOKEN_AUTH,
+    CONF_TCP_HOST,
+    CONF_TCP_PORT,
+    DEFAULT_TCP_PORT,
+    TRANSPORT_BLE,
+    TRANSPORT_TCP,
     DOMAIN,
+    LIVE_PUSH_MIN_INTERVAL,
+    TELEMETRY_QUERY_DPIDS,
     MAX_ATTEMPTS,
     SCAN_DURATION,
     SERIES_SETTINGS,
     model_name_from_product_id,
     series_from_product_id,
+    series_wants_identity,
+)
+from .claim_seq import (
+    POKE_KEEPALIVE,
+    POKE_KEEPALIVE_FIRST,
+    build_app_claim_sequence,
+)
+from .tcp_transport import (
+    OupesTcpAuthError,
+    async_poll as async_tcp_poll,
+    stream as async_tcp_stream,
 )
 from .protocol import (
+    build_config_net_info_token,
     build_init_sequence,
     build_query_commands,
     ATTR_MAP,
@@ -35,9 +78,16 @@ from .protocol import (
     KEEPALIVE_INTERVAL,
     KEEPALIVE_PKT,
     NOTIFY_CHAR_UUID,
+    PACK_SOC_HOLD_S,
+    SOC_PLAUSIBLE_MAX,
+    SOC_PLAUSIBLE_MIN,
     WRITE_CHAR_UUID,
+    merge_held_pack_socs,
+    pack_soc_samples,
     parse_ble_packet,
     parse_packet_sequence,
+    product_uses_packed_power,
+    stored_energy_wh,
     build_output_command,  # noqa: F401 - re-exported for switch.py
 )
 
@@ -46,6 +96,34 @@ _LOGGER = logging.getLogger(__name__)
 # Type alias for the data dict stored in coordinator.data
 # {"attrs": dict[int,int], "ext_batteries": dict[int,dict[int,int]]}
 OUPESData = dict
+
+
+_SAMPLE_MEMORY: dict[str, tuple[deque, deque]] = {}
+# v1.4.19: (soc_samples, energy_samples) per device address, kept process-wide.
+# A config-entry reload builds a brand-new coordinator whose deques start empty,
+# which blinded absorption_ewma_w for ABSORPTION_MIN_SPAN_S (5 min) and handed
+# time_to_full to the instantaneous meters - 3-4x too slow (field case
+# 2026-10-23).  An hour of (ts, Wh) pairs costs a few KB; sample timestamps are
+# time.monotonic(), so a cache from a previous HA process fails the window check
+# and is discarded rather than trusted.
+
+
+def is_refusal(pkt: bytes) -> bool:
+    """True if *pkt* is the station's refusal frame (`01/03 80 01 01 01`).
+
+    Measured 2026-12-03 on a Guardian 6000 V2: a station holding a pair it did not
+    receive from this entry answers the AUTH with this frame and drops the link
+    2.0-2.7 s after connecting. Nothing else produces it, and it used to surface as
+    nothing but 62 unavailable entities.
+    """
+    return (
+        len(pkt) >= 5
+        and pkt[0] in (0x01, 0x03)
+        and pkt[1] == 0x80
+        and pkt[2] == 0x01
+        and pkt[3] == 0x01
+        and pkt[4] == 0x01
+    )
 
 
 class OUPESMegaCoordinator(DataUpdateCoordinator):
@@ -74,10 +152,17 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         user_id: int = 0,
         continuous: bool = False,
         poll_interval_seconds: int = 30,
+        live_push_interval_seconds: float = LIVE_PUSH_MIN_INTERVAL,
         stale_timeout_minutes: int = 15,
         debug_attrs: bool = False,
         debug_raw: bool = False,
         runtime_max_minutes: int = ATTR78_RUNTIME_MAX,
+        entry_id: str = "",
+        entry=None,
+        transport: str = TRANSPORT_BLE,
+        tcp_host: str = "",
+        tcp_port: int = DEFAULT_TCP_PORT,
+        device_id: str = "",
     ) -> None:
         effective_interval = timedelta(seconds=poll_interval_seconds)
         super().__init__(
@@ -87,33 +172,152 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             update_interval=effective_interval,
         )
         self.address = address
+        # Kept for both transports: the TCP subscription authenticates with device_key,
+        # and the BLE init sequence builds from it.
+        self.device_key = device_key
+        # Transport (owner, 2026-12-05): "ble" is the original path and the default, so a
+        # stored entry keeps behaving exactly as before. "tcp" talks to the station's own
+        # server instead (see tcp_transport.py) - the same attribute ids, a different wire.
+        self.transport = transport or TRANSPORT_BLE
+        self.tcp_host = tcp_host
+        self.tcp_port = int(tcp_port or DEFAULT_TCP_PORT)
+        self.device_id = device_id
+        # LAN session keeper: an optional second channel that holds the network session the
+        # station needs before it streams proper BLE telemetry (issue #18, 2026-12-06).
+        self._lan_task: asyncio.Task | None = None
+        self.lan_session_stats: dict = {
+            "enabled": False, "connected": False, "messages": 0, "attributes": 0,
+            "connects": 0, "disconnects": 0, "last_close": "", "last_error": "", "host": "",
+        }
+        # Attributes that have appeared at least once, and how many polls have succeeded. Used to
+        # retire entities for fields this firmware never sends (see AUTO_RETIRE_AFTER_POLLS).
+        self.seen_attrs: set[int] = set()
+        self.polls_seen = 0
+        self.started_at = datetime.now()
         self.device_name = name
         self.product_id = product_id
         self.open_id = open_id
         self.user_id = user_id
         self.model_name = model_name_from_product_id(product_id)
+        self.product_series = series_from_product_id(product_id)
+        # Whether this device's packed-power dpids may be split whatever the combined
+        # value reads.  Derived from the product id only, so an idle station reading 0 on
+        # a packed field publishes 0 W + 0 W instead of two Unknown sensors.  Unknown
+        # product ids keep the old magnitude-only behaviour, which can never invent a
+        # split it has no evidence for.
+        self.packed_certain = product_uses_packed_power(product_id)
         self.last_successful_poll: datetime | None = None
+        # Set when the station answers an AUTH with its refusal frame (03 80 01 01 01).
+        # Measured 2026-12-03: a station holding a pair it did not get from this entry
+        # refuses every single poll, the link drops in 2.0-2.7s, and every entity goes
+        # unavailable with nothing in the UI saying why. That silent shape cost a whole
+        # evening, so it now raises a repair issue instead.
+        self.refusal_seen = False
+        # Who the station currently accepts: "home_assistant" once we get telemetry,
+        # "vendor_app_or_other" when it answers 03 80 01 01 01, "unknown" before either.
+        # Read-only: this is derived from the station's own answers, never written to it.
+        self.station_ownership: str = "unknown"
+        # Read-only cloud mirror: filled only when the owner opted in to storing the
+        # account login. Nothing here is written back to the cloud or the station.
+        self.cloud_firmware_version: str | None = None
+        self.cloud_update_available: bool | None = None
+        self.cloud_firmware_targets: list[dict] = []
+        self.cloud_tasks: list[dict] = []
+        self.cloud_tasks_seen: bool = False
+        self.cloud_last_sync: datetime | None = None
+        # One session per account: reuse and refresh this instead of logging in each time,
+        # otherwise every refresh logs the owner out of the Cleanergy app.
+        self._cloud_token: str | None = None
+        self.entry_id = entry_id
+        self.entry = entry
+        self._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
         self.stale_timeout = timedelta(minutes=stale_timeout_minutes)
         self._pending_command: bytes | None = None
+        # Only the WP family (Guardian / D5 V2) authenticates with the account-bound
+        # config-net-info frames. A TT station (Mega family) gets the legacy sequence, and
+        # sending it AUTH frames is not harmless: measured 2026-12-04 from a user report,
+        # a Mega with a stored user id accepted the connection, answered 0 bytes, and
+        # dropped it (diagnostics: connects 2, keepalives 2, notifications 0, bytes_rx 0).
+        # Upstream never stores a user id for a TT install because its flow only asks for
+        # one on the WP path; this fork mints an identity for every station, so the
+        # filter has to live here as well as being absent in the flow.
+        auth_identity = series_wants_identity(self.product_series) or bool(
+            self.entry.options.get(CONF_FORCE_IDENTITY, False)
+        )
         self._init_sequence = build_init_sequence(
-            device_key, open_id=open_id, user_id=user_id
+            device_key,
+            open_id=open_id if auth_identity else "",
+            user_id=user_id if auth_identity else 0,
         )
         self._continuous = continuous
+        # The BLE client currently held open by the continuous task, so a
+        # shutdown can close it explicitly. BLE proxies expose a small fixed
+        # number of connection slots; a link left open across an HA restart
+        # wedges the proxy for every BLE device in the house (field-measured
+        # with a Guardian and a Yale lock both failing to connect after
+        # repeated HA reloads).
+        self._active_client: BleakClient | None = None
+        self._live_push_interval = max(1.0, float(live_push_interval_seconds))
         self._live_data: OUPESData | None = None
+        # (monotonic_ts, main-pack SoC %) - feeds protocol.soc_slope_w when
+        # the internal-pack input register reports 0 while the pack charges.
+        self.soc_samples: deque = deque(maxlen=240)
+        # (monotonic_ts, total_stored_wh) - feeds protocol.absorption_ewma_w,
+        # the honest time-to-full rate: what the Wh tank actually swallowed.
+        self.energy_samples: deque = deque(maxlen=120)
+        # slot -> (monotonic_ts, last reported dpid 79 SoC).  Keeps one missed
+        # BLE answer from dropping a whole pack out of the aggregate sensors
+        # (see protocol.merge_held_pack_socs; field case -8.9 kWh single-sample
+        # dropout, 2026-10-24 charge soak).
+        self._pack_soc_hold: dict[int, tuple[float, int]] = {}
+        # Per-pack telemetry arrives far less often than a poll: measured on issue #18 (2026-12-06),
+        # 10 expansion-pack frames in eight minutes, while polls ran every 10 s. Each poll built a
+        # fresh ext_batteries dict, so the pack's entities flipped to Unavailable between frames
+        # even though the data was fine. Hold the last values for the same window as the stale
+        # timeout, which is what "stale" already means for every other sensor.
+        self._ext_battery_hold: dict[int, tuple[float, dict[int, int]]] = {}
+        # Attributes Bluetooth has ever produced. The LAN channel disagrees with it on Battery
+        # Charge - 32 % over TCP while every BLE frame in the same run says 100 % - and setdefault
+        # was not enough, because a poll that happens to omit an attribute let the LAN value in and
+        # it survived until the next BLE frame. A value Bluetooth has ever reported wins outright.
+        self._ble_attrs_seen: set[int] = set()
+        # Last value of every attribute, with the time it was last seen. The station drops a BLE
+        # connection every 28.2 s - measured across five of issue #18's captures, identically with
+        # the vendor app open or closed - so a reconnect is normal operation, not an error. Each
+        # new connection used to start from an empty snapshot, which made every sensor blink to
+        # Unavailable for most of each cycle. Values are carried across reconnects and expire on the
+        # stale timeout, so nothing older than that is ever presented as current.
+        self._attr_hold: dict[int, tuple[float, int]] = {}
+        # How many SoC values the plausibility guard has refused since HA
+        # started (see protocol.SOC_PLAUSIBLE_MAX). Published as an attribute
+        # on Combined Battery Reserve: a line held flat by the guard and a
+        # genuinely flat battery look identical otherwise.
+        self.soc_rejected_total: int = 0
+        # Inherit the previous coordinator's history for this address so a
+        # reload does not restart the 5-minute blind window (see _SAMPLE_MEMORY).
+        _mem = _SAMPLE_MEMORY.get(str(address))
+        if _mem is not None:
+            self.soc_samples, self.energy_samples = _mem
+        _SAMPLE_MEMORY[str(address)] = (self.soc_samples, self.energy_samples)
         self._continuous_task: asyncio.Task | None = None
         # Build Cmd2 query packets that read this device's supported settings.
         # Split into small batches (7 DPIDs each) matching the Cleanergy app.
         series = series_from_product_id(product_id)
-        if series == "guardian" and not (open_id and user_id):
-            # Guardian / D5 V2 stations refuse an AUTH frame that does not carry the
-            # owner's cloud identity: they answer 03 80 01 01 01 and drop the link
-            # about four seconds after connecting, which otherwise looks like a
-            # range or pairing problem.
+        if series == "guardian" and not user_id:
+            # A Guardian / D5 V2 answers an AUTH frame that carries no account
+            # identity at all, then drops the link about four seconds later - which
+            # otherwise reads as a range or pairing problem.
+            #
+            # The openId is deliberately not part of this test. On the unit this was
+            # measured on, the station streams telemetry with that field zero-filled
+            # and refuses the frame only when the userId is wrong, so warning about a
+            # missing openId sent people to capture a value the station never reads.
             _LOGGER.warning(
-                "%s (%s) is a Guardian / D5 V2 ('WP') station: it needs the cloud "
-                "openId and userId of the account that owns it. Open the "
-                "integration options and fill in both, otherwise the station will "
-                "reject the connection and drop it after a few seconds",
+                "%s (%s) is a Guardian / D5 V2 ('WP') station: it authenticates "
+                "against the account it was paired with in the Cleanergy app. Set the "
+                "user ID during setup (or in the integration options), "
+                "otherwise the station will answer and then drop the link after a "
+                "few seconds",
                 name,
                 address,
             )
@@ -121,40 +325,107 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self._settings_query_pkts: list[bytes] = (
             build_query_commands(supported_dpids) if supported_dpids else []
         )
+        # Experimental (2026-12-06): the dpids that carry the readings, which this integration
+        # has never asked for on any family - it waits for them to be pushed. A station that only
+        # answers queries therefore looks permanently silent.
+        self._telemetry_query_pkts: list[bytes] = (
+            build_query_commands(TELEMETRY_QUERY_DPIDS)
+            if self.entry and self.entry.options.get(CONF_QUERY_TELEMETRY)
+            else []
+        )
+        # Link telemetry, so a diagnostics download can answer the questions a maintainer
+        # otherwise has to ask for: is the link up, is anything arriving, is what arrives
+        # parseable. Measured need 2026-12-04 - a report showed 39 silent entities and the file
+        # could not say whether the station was silent, unparseable or disconnected.
+        # Plain ints/counters only: no payloads, nothing that identifies the owner.
+        self.link_stats: dict = {
+            "connected": False,
+            "connects": 0,
+            "reconnects": 0,
+            "keepalives": 0,
+            "disconnects": 0,
+            "link_up_since": None,
+            "notifications": 0,
+            "bytes_rx": 0,
+            "sequences_parsed": 0,
+            "sequences_empty": 0,
+            "values_applied": 0,
+            "opcodes": {},
+            "last_error": "",
+            "last_notification_ago_s": None,
+            "link_uptime_s": None,
+            "last_disconnect_after_s": None,
+            # Last frames the station actually sent, hex, newest last. RX only: the pairing
+            # credentials (user id, key, openId) only ever travel host -> station, so a
+            # received frame cannot carry them. This exists because a 2026-12-05 report had
+            # frames arriving that the parser rejected, and the only way to see the wire
+            # format was to make the user enable a CSV log and hunt for a file.
+            "recent_rx": [],
+            # What we sent and what came back, in order, labels and sizes only. TX payloads are
+            # deliberately not recorded: the init frames carry the user id and key. This is what a
+            # maintainer needs to see which of our frames a station answers - previously that
+            # required asking the user to enable debug logging and send a log file.
+            "exchange": [],
+            "exchange_origin": None,
+        }
+        self._link_origin: float | None = None
+        self._last_notification: float | None = None
         self._debug_attrs = debug_attrs
         self._debug_raw = debug_raw
         self._runtime_max_minutes = runtime_max_minutes
         self._attr_csv_path: Path | None = None
         self._raw_csv_path: Path | None = None
+        # Filesystem work is NOT done here (v1.4.13): opening files in the
+        # constructor blocked the event loop during config-entry setup and
+        # HA 2026 flags that loudly; headers are written lazily by
+        # _csv_append() on the first actual write, off the loop.
         if debug_attrs or debug_raw:
-            self._init_debug_files()
+            safe_addr = self.address.replace(":", "")
+            config_dir = Path(self.hass.config.config_dir)
+            if debug_attrs:
+                self._attr_csv_path = config_dir / f"oupes_mega_ble_{safe_addr}_attrs.csv"
+                _LOGGER.info("OUPES debug: attr log → %s", self._attr_csv_path)
+            if debug_raw:
+                self._raw_csv_path = config_dir / f"oupes_mega_ble_{safe_addr}_raw.csv"
+                _LOGGER.info("OUPES debug: raw log → %s", self._raw_csv_path)
 
-    def _init_debug_files(self) -> None:
-        """Create/open debug CSV files in the HA config directory."""
-        safe_addr = self.address.replace(":", "")
-        config_dir = Path(self.hass.config.config_dir)
-        if self._debug_attrs:
-            path = config_dir / f"oupes_mega_ble_{safe_addr}_attrs.csv"
-            is_new = not path.exists()
-            self._attr_csv_path = path
-            with path.open("a", newline="", encoding="utf-8") as f:
-                if is_new:
-                    csv.writer(f).writerow(
-                        ["timestamp", "dir", "cmd", "pkt_idx", "last",
-                         "attr", "attr_hex", "value", "known",
-                         "slot", "soc", "grid_w", "note"]
-                    )
-            _LOGGER.info("OUPES debug: attr log → %s", path)
-        if self._debug_raw:
-            path = config_dir / f"oupes_mega_ble_{safe_addr}_raw.csv"
-            is_new = not path.exists()
-            self._raw_csv_path = path
-            with path.open("a", newline="", encoding="utf-8") as f:
-                if is_new:
-                    csv.writer(f).writerow(
-                        ["timestamp", "dir", "cmd", "pkt_idx", "last", "hex"]
-                    )
-            _LOGGER.info("OUPES debug: raw log → %s", path)
+    _ATTR_CSV_HEADER = [
+        "timestamp", "dir", "cmd", "pkt_idx", "last",
+        "attr", "attr_hex", "value", "known",
+        "slot", "soc", "grid_w", "note",
+    ]
+    _RAW_CSV_HEADER = ["timestamp", "dir", "cmd", "pkt_idx", "last", "hex"]
+
+    def _csv_append(self, path: "Path | None", rows: list[list]) -> None:
+        """Append rows to a debug CSV off the event loop (fire-and-forget).
+
+        Debug logging must never block or fail the BLE pipeline, and must
+        never touch the event loop (HA 2026 blocking-call detection).
+        Concurrent writes may interleave; acceptable for debug logs.
+        """
+        if path is None or not rows:
+            return
+        header = (
+            self._ATTR_CSV_HEADER
+            if "_attrs" in path.name
+            else self._RAW_CSV_HEADER
+        )
+
+        def _write() -> None:
+            try:
+                is_new = not path.exists()
+                with path.open("a", newline="", encoding="utf-8") as f:
+                    writer = csv.writer(f)
+                    if is_new:
+                        writer.writerow(header)
+                    writer.writerows(rows)
+            except OSError as exc:
+                _LOGGER.debug("OUPES CSV write error: %s", exc)
+
+        try:
+            self.hass.async_add_executor_job(_write)
+        except Exception:  # noqa: BLE001 - e.g. loop shutting down; drop the row
+            pass
 
     @staticmethod
     def _classify_packet(data: bytearray) -> tuple[str, int, bool]:
@@ -174,16 +445,20 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         return ("continuation", pkt_index, is_last)
 
     def _debug_log_tx(self, pkt: bytes, label: str = "") -> None:
-        """Log an outgoing (TX) packet to the raw CSV."""
+        """Log an outgoing (TX) packet to the raw CSV - length only, never the payload.
+
+        Why (2026-12-06, issue #18): the init frames carry the device key in clear, and this log
+        is the only place the integration could put a credential into a file. A user reported
+        exactly that ("the device key is useless unless you have my network") and was right to
+        refuse to attach it. Diagnostics already records TX as label + size for the same reason;
+        this brings the raw log in line, so the file can be attached as-is. Nothing is lost for
+        analysis: what needs reading is the station's replies, and those are RX.
+        """
         if not self._debug_raw or not self._raw_csv_path:
             return
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-        cmd = label or "tx"
-        try:
-            with self._raw_csv_path.open("a", newline="", encoding="utf-8") as f:
-                csv.writer(f).writerow([ts, "TX", cmd, "", "", pkt.hex()])
-        except OSError:
-            pass
+        cmd = f"{label or 'tx'} (len {len(pkt)}, payload not logged)"
+        self._csv_append(self._raw_csv_path, [[ts, "TX", cmd, "", "", ""]])
 
     def _debug_log_packet(
         self,
@@ -200,14 +475,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         cmd, pkt_index, is_last = self._classify_packet(raw)
 
         if not raw_logged and self._debug_raw and self._raw_csv_path:
-            try:
-                with self._raw_csv_path.open("a", newline="", encoding="utf-8") as f:
-                    csv.writer(f).writerow([
-                        ts, "RX", cmd, pkt_index,
-                        "Y" if is_last else "N", raw.hex(),
-                    ])
-            except OSError as exc:
-                _LOGGER.debug("OUPES raw CSV write error: %s", exc)
+            self._csv_append(self._raw_csv_path, [[
+                ts, "RX", cmd, pkt_index,
+                "Y" if is_last else "N", raw.hex(),
+            ]])
 
         if self._debug_attrs and self._attr_csv_path:
             rows = []
@@ -231,14 +502,44 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     grid_w,
                     note,
                 ])
-            if rows:
-                try:
-                    with self._attr_csv_path.open("a", newline="", encoding="utf-8") as f:
-                        csv.writer(f).writerows(rows)
-                except OSError as exc:
-                    _LOGGER.debug("OUPES attr CSV write error: %s", exc)
+            self._csv_append(self._attr_csv_path, rows)
 
     # -- Public coordinator interface -----------------------------------------
+
+    def _merge_attr_hold(self, target: dict[int, int]) -> None:
+        """Carry attribute values across reconnects, bounded by the stale timeout."""
+        now = _time.monotonic()
+        ttl = self.stale_timeout.total_seconds()
+        for attr, val in target.items():
+            if attr == 101:  # pack slot marker, not a reading
+                continue
+            self._attr_hold[attr] = (now, val)
+        for attr, (seen_at, val) in list(self._attr_hold.items()):
+            if now - seen_at > ttl:
+                del self._attr_hold[attr]
+                continue
+            target.setdefault(attr, val)
+
+    def _merge_pack_hold(self, target: dict[int, dict[int, int]]) -> None:
+        """Carry each expansion pack's last values forward until the stale timeout expires.
+
+        Per-pack telemetry arrives far less often than a poll - measured on issue #18 (2026-12-06):
+        ten expansion-pack frames in eight minutes while polling every 10 s. Each poll built a fresh
+        dict, so the pack's entities flipped to Unavailable between frames even though the data was
+        fine. The window is the stale timeout, which is what "stale" already means everywhere else.
+        """
+        now = _time.monotonic()
+        ttl = self.stale_timeout.total_seconds()
+        for slot, values in list(target.items()):
+            if values:
+                self._ext_battery_hold[slot] = (now, dict(values))
+        for slot, (seen_at, values) in list(self._ext_battery_hold.items()):
+            if now - seen_at > ttl:
+                del self._ext_battery_hold[slot]
+                continue
+            bucket = target.setdefault(slot, {})
+            for attr, val in values.items():
+                bucket.setdefault(attr, val)
 
     async def _async_update_data(self) -> OUPESData:
         """Called by the coordinator on each update interval."""
@@ -291,17 +592,234 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
                     continue  # retry rather than immediately failing
                 self.last_successful_poll = datetime.now()
+                self.refusal_seen = False
+                self._clear_refusal_issue()
+                self._record_soc(data)
+                self._record_energy(data)
+                self._count_soc_rejections(data)
+                self.note_seen_attributes(data)
                 return data
 
             _LOGGER.debug(
                 "Cold-probe drop on %s (attempt %d) — will retry",
                 self.address, attempt + 1,
             )
+            if self.product_series == "guardian" and attempt == MAX_ATTEMPTS - 1:
+                # A WP station that answers and then hangs up within a few seconds is
+                # the signature of an identity the station does not recognise. Only the
+                # user ID and its derived key are checked; the openId is not,
+                # so this deliberately does not send people looking for one. Everything
+                # about this verdict comes from a single unit - whose vendor version
+                # strings disagree, so it is not even identifiable by firmware number;
+                # see docs/GUARDIAN-WP-BLE.md section 12 - so it names what to look at
+                # rather than declaring what is wrong.
+                _LOGGER.warning(
+                    "%s: connected %d times and each time the station dropped the link "
+                    "immediately. On a Guardian / D5 V2 this is what a rejected account "
+                    "identity looks like. The stored user ID is %s and the key is "
+                    "derived from it; check they belong to the account the station was "
+                    "added with in the Cleanergy app, and that the station has not been "
+                    "removed from that app since pairing",
+                    self.device_name or self.address, MAX_ATTEMPTS,
+                    self.user_id if self.user_id else "not set",
+                )
 
+        if self.refusal_seen:
+            self._raise_refusal_issue()
         raise last_exc or UpdateFailed(
             f"Device {self.address} failed to provide data after "
             f"{MAX_ATTEMPTS} attempts"
         )
+
+    async def _async_update_tcp(self) -> OUPESData:
+        """One poll over the station's own TCP server.
+
+        Deliberately small: no GATT dance, no init sequence, no claim, no keepalives. The
+        station is asked for attributes and answers them; everything downstream (entity
+        descriptions, derived sensors, diagnostics) is shared with the BLE path because the
+        attribute ids are the same.
+        """
+        last_exc: Exception | None = None
+        for attempt in range(MAX_ATTEMPTS):
+            if attempt > 0:
+                await asyncio.sleep(3 if attempt < 2 else 6)
+            try:
+                attrs = await async_tcp_poll(
+                    self.tcp_host, self.tcp_port, self.device_id, self.device_key
+                )
+            except OupesTcpAuthError as exc:
+                # A rejected subscription is not transient: retrying just repeats it.
+                raise UpdateFailed(
+                    f"{self.device_name or self.address}: the station rejected the "
+                    f"subscription - device_id or device_key does not match ({exc})"
+                ) from exc
+            except Exception as exc:  # noqa: BLE001 - tcp_transport raises its own types
+                last_exc = exc
+                _LOGGER.debug(
+                    "TCP poll failed on %s:%s (attempt %d/%d): %s",
+                    self.tcp_host, self.tcp_port, attempt + 1, MAX_ATTEMPTS, exc,
+                )
+                continue
+
+            if not attrs:
+                last_exc = UpdateFailed("station answered with no attributes")
+                continue
+            data: OUPESData = {
+                "attrs": dict(attrs),
+                # No slot marker exists on this wire, so no expansion pack can be
+                # attributed to one. Empty rather than guessed: the entity gate only
+                # creates External Battery rows once a slot has carried values.
+                "ext_batteries": {},
+            }
+            self.last_successful_poll = datetime.now()
+            self.refusal_seen = False
+            self._clear_refusal_issue()
+            self._record_soc(data)
+            self._record_energy(data)
+            self._count_soc_rejections(data)
+            self.note_seen_attributes(data)
+            return data
+
+        raise UpdateFailed(
+            f"Could not read {self.device_name or self.address} over TCP "
+            f"({self.tcp_host}:{self.tcp_port}): {last_exc}"
+        )
+
+    async def async_refresh_cloud(self) -> None:
+        """Refresh the read-only cloud mirror: firmware status and scheduled tasks.
+
+        Off unless the owner turned on `remember_cloud_login`. Every call here is a read:
+        login, device list, timing list, OTA version check. Nothing is written to the
+        account and nothing is installed.
+
+        Why it exists: scheduled tasks are cloud objects, not station registers
+        (`/api/app/timing/*`), so this is the only way Home Assistant can see them at all.
+        """
+        options = self.entry.options if self.entry is not None else {}
+        if not options.get(CONF_REMEMBER_CLOUD):
+            return
+        email = options.get(CONF_CLOUD_EMAIL)
+        password = options.get(CONF_CLOUD_PASSWORD)
+        if not email or not password:
+            return
+        try:
+            token = None
+            if self._cloud_token:
+                token = await async_cloud_refresh_token(self.hass, self._cloud_token)
+            if not token:
+                info = await async_cloud_login_info(self.hass, email, password)
+                token = (info or {}).get("token")
+            self._cloud_token = token
+            if not token:
+                _LOGGER.debug("Cloud refresh: login failed for %s", self.address)
+                return
+            result = await async_fetch_bound_devices(self.hass, token)
+            if result is None:
+                return
+            records, _account = result
+            record = {}
+            for candidate in records:
+                if str(candidate.get("mac_address", "")).upper() == self.address.upper():
+                    record = candidate
+                    break
+            if not record:
+                # The station is not bound to this account. That is a legitimate state
+                # (HA can own it while the vendor app does not), so leave the sensors
+                # saying "unknown" rather than inventing zeros.
+                _LOGGER.debug("Cloud refresh: %s not bound to the account", self.address)
+                return
+            self.cloud_firmware_version = record.get("firmware_version") or None
+            device_id = record.get("device_id")
+            product_id = record.get("device_product_id") or self.product_id
+            sku = record.get("sku")
+            tasks_info = await async_fetch_timing_list(self.hass, token, device_id)
+            if tasks_info is not None:
+                self.cloud_tasks = parse_timing_list(tasks_info)
+                self.cloud_tasks_seen = True
+            ota_info = await async_fetch_firmware_status(
+                self.hass, token, product_id, sku, self.cloud_firmware_version or ""
+            )
+            if ota_info is not None:
+                targets = parse_ota_manifest(ota_info)
+                if targets:
+                    self.cloud_firmware_targets = targets
+                    self.cloud_update_available = ota_is_newer(
+                        targets, self.cloud_firmware_version
+                    )
+            self.cloud_last_sync = datetime.now()
+        except Exception as exc:  # noqa: BLE001 - a cloud failure must never touch BLE
+            _LOGGER.debug("Cloud refresh failed for %s: %s", self.address, exc)
+
+    @property
+    def cloud_tasks_summary(self) -> dict:
+        """Counts of the mirrored task list, for the sensor's attributes."""
+        return timing_summary(self.cloud_tasks)
+
+
+    def note_refusal(self, raw: bytes) -> None:
+        """Record the station's refusal frame, if that is what this packet is.
+
+        `03 80 01 01 01` / `01 80 01 01 01` is the station saying it does not
+        recognise the (user id, key) pair it was sent. Nothing else produces it.
+        """
+        if is_refusal(raw):
+            self.refusal_seen = True
+            self.station_ownership = "vendor_app_or_other"
+
+    def _clear_refusal_issue(self) -> None:
+        """Drop the repair issue once a poll actually succeeds."""
+        if self._refusal_issue:
+            ir.async_delete_issue(self.hass, DOMAIN, self._refusal_issue)
+
+    def _raise_refusal_issue(self) -> None:
+        """Make a rejected pairing visible in the UI instead of silently unavailable."""
+        if not self._refusal_issue:
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._refusal_issue,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="station_refuses_key",
+            translation_placeholders={"name": self.device_name or self.address},
+            data={"entry_id": self.entry_id},
+        )
+
+    def note_seen_attributes(self, data: OUPESData | None) -> None:
+        """Record which attributes have ever carried a value, and count successful polls.
+
+        Feeds the auto-retire pass: an attribute-backed entity whose attribute never appears in
+        AUTO_RETIRE_AFTER_POLLS polls is for a field this firmware does not send, and gets retired
+        (disabled, not deleted) rather than showing `unknown` for ever. Only attributes that arrive
+        with a non-None value count - a placeholder 0 still counts as the field existing.
+        """
+        if not data:
+            return
+        self.polls_seen += 1
+        attrs = data.get("attrs") or {}
+        for key, value in attrs.items():
+            if value is not None:
+                self.seen_attrs.add(key)
+        for slot in (data.get("ext_batteries") or {}).values():
+            for key, value in (slot or {}).items():
+                if value is not None:
+                    self.seen_attrs.add(key)
+
+    def _note_exchange(self, direction: str, label: str, size: int) -> None:
+        """Record one TX/RX event with its offset from the start of this connection."""
+        st = self.link_stats
+        if self._link_origin is None:
+            return
+        events = st["exchange"]
+        if len(events) >= 24:
+            del events[0]
+        events.append({
+            "t": round(_time.monotonic() - self._link_origin, 2),
+            "dir": direction,
+            "label": label,
+            "len": size,
+        })
 
     def queue_command(self, command: bytes) -> None:
         """Schedule a write command to be sent on the next BLE connection.
@@ -329,6 +847,82 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Cancelled continuous BLE task for %s", self.address)
         self._continuous_task = None
 
+    def _record_soc(self, data: OUPESData) -> None:
+        """Keep (monotonic_ts, main-pack SoC) for protocol.soc_slope_w.
+
+        Throttled to ~1 sample/30s: live push runs every 1-2s, and an
+        unthrottled deque(maxlen=240) would hold only minutes of history -
+        less than soc_slope_w's 10-minute minimum span, so the fallback
+        would silently never arm.  240 x 30s = 2h of slope history.
+        """
+        soc = (data.get("attrs") or {}).get(3)
+        if isinstance(soc, int):
+            now = _time.monotonic()
+            if self.soc_samples and now - self.soc_samples[-1][0] < 30.0:
+                return
+            self.soc_samples.append((now, soc))
+
+    def _count_soc_rejections(self, data: OUPESData) -> None:
+        """Count SoC values this update contained that the guard refuses.
+
+        Reads the raw poll set, not effective_ext_batteries(): the hold logic
+        there is for aggregates, and calling it here would touch its hold
+        timestamps on every poll. Raw mirrors keep showing what the firmware
+        sent; only this counter and the aggregates know it was nonsense.
+        """
+        _vals, dropped = pack_soc_samples(
+            data.get("attrs") or {}, data.get("ext_batteries") or {}
+        )
+        if not dropped:
+            return
+        self.soc_rejected_total += dropped
+        _LOGGER.warning(
+            "%s: dropped %d impossible SoC value(s) (only %d-%d%% accepted); "
+            "aggregate sensors hold their last good reading",
+            self.address, dropped, SOC_PLAUSIBLE_MIN, SOC_PLAUSIBLE_MAX,
+        )
+
+    def effective_ext_batteries(
+        self, data: OUPESData | None = None
+    ) -> dict[int, dict[int, int]]:
+        """Poll-set pack slots with dpid 79 held across silent polls.
+
+        Use for AGGREGATES only (average_pack_soc, stored_energy_wh, the
+        energy-rate samples): those must not blink by a whole pack when one
+        BLE answer is lost.  The per-pack raw entities keep reading
+        ``data["ext_batteries"]`` directly, so 'External Battery N Charge'
+        still goes Unknown the moment its pack stops answering - the honest
+        per-device view and the stable fleet view stay separate.
+        """
+        data = data if data is not None else (self.data or {})
+        merged, self._pack_soc_hold = merge_held_pack_socs(
+            (data or {}).get("ext_batteries"),
+            self._pack_soc_hold,
+            _time.monotonic(),
+            PACK_SOC_HOLD_S,
+        )
+        return merged
+
+    def _record_energy(self, data: OUPESData) -> None:
+        """Keep (monotonic_ts, total_stored_wh) for protocol.absorption_ewma_w.
+
+        stored_energy_wh() is the exact number the Battery Energy Stored
+        sensor shows - main pack plus every reporting external - so the
+        differenced slope is the absorption the owner can audit against the
+        sensor graph.  Throttled like _record_soc (live push is 1-2s);
+        120 x 30s = 1h of history, double the EWMA window.
+        """
+        stored = stored_energy_wh(
+            self.product_series or "",
+            data.get("attrs") or {},
+            self.effective_ext_batteries(data),
+        )
+        if stored is not None:
+            now = _time.monotonic()
+            if self.energy_samples and now - self.energy_samples[-1][0] < 30.0:
+                return
+            self.energy_samples.append((now, stored))
+
     async def _run_continuous_connection(self) -> None:
         """Loop: connect -> run indefinitely -> reconnect after disconnect/error."""
         _RECONNECT_DELAY = 30
@@ -338,11 +932,83 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except asyncio.CancelledError:
                 return
             except Exception as exc:  # noqa: BLE001
+                self.link_stats["connected"] = False
+                self.link_stats["link_up_since"] = None
+                self.link_stats["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
                 _LOGGER.warning(
                     "Continuous BLE error for %s: %s — reconnecting in %ds",
                     self.address, exc, _RECONNECT_DELAY,
                 )
             await asyncio.sleep(_RECONNECT_DELAY)
+
+    async def _send_experimental_gates(self, client, disconnected_event) -> None:
+        """Experimental gates, all default OFF (owner, 2026-12-05).
+
+        claim_on_connect replays the app's claim sequence with this entry's key:
+        ownership of a station transfers to whoever runs the claim, and an owner is
+        answered with tagged unicast frames instead of the untagged broadcast.
+        poke_keepalive sends the app's poke/keepalive frames once per connect, to
+        test whether the ~28 s link cycle is an idle drop the app avoids.
+        """
+        if disconnected_event.is_set():
+            return
+        if self.entry.options.get(CONF_CLAIM_ON_CONNECT):
+            key = str(
+                self.entry.options.get(CONF_DEVICE_KEY)
+                or self.entry.data.get(CONF_DEVICE_KEY)
+                or ""
+            )
+            for i, pkt in enumerate(build_app_claim_sequence(key)):
+                if disconnected_event.is_set():
+                    return
+                self._note_exchange("tx", f"claim#{i + 1}", len(pkt))
+                try:
+                    await client.write_gatt_char(
+                        WRITE_CHAR_UUID, pkt, response=False
+                    )
+                    await asyncio.sleep(0.01)
+                except BleakError as exc:
+                    _LOGGER.warning(
+                        "Claim packet %d error on %s: %s", i, self.address, exc
+                    )
+        if self.entry.options.get(CONF_TOKEN_AUTH):
+            # The app's token-bearing AUTH (0xA3). The token is derived from the entry id rather
+            # than minted fresh each connect, because the app reuses one token for its lifetime
+            # (AppParams.configNetToken) - a random per-connect value would be a different
+            # experiment. 30 chars of hex, because the frame is assembled from hex text.
+            token = hashlib.md5(
+                f"oupes-token-auth:{self.entry.entry_id}".encode()
+            ).hexdigest()[:30]
+            for i, pkt in enumerate(
+                build_config_net_info_token(self.device_key, token)
+            ):
+                if disconnected_event.is_set():
+                    return
+                self._note_exchange("tx", f"tok_auth#{i + 1}", len(pkt))
+                try:
+                    await client.write_gatt_char(
+                        WRITE_CHAR_UUID, pkt, response=False
+                    )
+                    await asyncio.sleep(0.01)
+                except BleakError as exc:
+                    _LOGGER.warning(
+                        "Token-AUTH packet %d error on %s: %s", i, self.address, exc
+                    )
+        if self.entry.options.get(CONF_POKE_KEEPALIVE):
+            for name, pkt in (
+                ("poke_first", POKE_KEEPALIVE_FIRST),
+                ("poke", POKE_KEEPALIVE),
+            ):
+                if disconnected_event.is_set():
+                    return
+                self._note_exchange("tx", name, len(pkt))
+                try:
+                    await client.write_gatt_char(
+                        WRITE_CHAR_UUID, pkt, response=False
+                    )
+                    await asyncio.sleep(0.01)
+                except BleakError as exc:
+                    _LOGGER.warning("%s error on %s: %s", name, self.address, exc)
 
     async def _connect_continuous(self) -> None:
         """Hold an open BLE connection, pushing data to HA after each keepalive."""
@@ -355,31 +1021,134 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
         def on_disconnect(_client: BleakClient) -> None:
             _LOGGER.debug("Continuous connection: %s disconnected", self.address)
+            st = self.link_stats
+            st["connected"] = False
+            st["disconnects"] += 1
+            if st.get("link_up_since") is not None:
+                st["last_disconnect_after_s"] = round(_time.monotonic() - st["link_up_since"], 1)
+            st["link_up_since"] = None
             disconnected_event.set()
 
         c_rolling_soc: list[int] = [-1]
         c_rolling_grid: list[int] = [0]
         c_pkt_buf: list[bytearray] = []
 
+        # Live push state. A received notification reaches Home Assistant within
+        # LIVE_PUSH_MIN_INTERVAL seconds of arrival, instead of waiting for the
+        # next keepalive tick (up to KEEPALIVE_INTERVAL). The cleanergy app
+        # repaints per notification; matching that feel is the whole point of
+        # this block, and the throttle is what keeps a burst of packets from
+        # becoming a burst of HA state-machine events.
+        c_last_push: list[float] = [0.0]
+        c_push_pending: list[bool] = [False]
+        _push_snapshot_warned = [False]
+        c_silent_warned: list[bool] = [False]
+        c_unparsed_warned: list[bool] = [False]
+
+        def _push_snapshot() -> None:
+            """Publish the current attrs to HA. Event-loop thread only."""
+            # Field-measured (live station, 2026-10-15): this can be reached
+            # from a SyncWorker thread - HA's frame check caught it red-handed
+            # and warned about state corruption. Any non-loop caller is hopped
+            # to the loop instead of pushed, with one WARNING carrying the real
+            # caller stack, so the root cause gets named in the log instead of
+            # being guessed at from a thread label.
+            try:
+                on_loop = asyncio.get_running_loop() is self.hass.loop
+            except RuntimeError:
+                on_loop = False
+            if not on_loop:
+                # Counted, not warned (2026-12-06, issue #18): it fired 107 times in one report's
+                # log and could not be traced from the stack, because every direct call site
+                # already goes through call_soon_threadsafe - so the caller is somewhere inside
+                # Bleak's BlueZ callback thread, which the stack does not name. It is harmless by
+                # construction (we hop to the loop before touching HA state), so it belongs in the
+                # diagnostics counters where it can be inspected, not in the user's log.
+                st_l = self.link_stats
+                st_l["live_push_offloop"] = st_l.get("live_push_offloop", 0) + 1
+                if not _push_snapshot_warned[0]:
+                    _push_snapshot_warned[0] = True
+                    _LOGGER.debug(
+                        "live push requested off the event loop (thread=%s); hopped. Stack:\n%s",
+                        _threading.current_thread().name,
+                        "".join(_traceback.format_stack()),
+                    )
+                self.hass.loop.call_soon_threadsafe(_push_snapshot)
+                return
+            if disconnected_event.is_set():
+                return
+            if not (attrs or any(ext_batteries.values())):
+                return
+            self._merge_attr_hold(attrs)
+            self._merge_pack_hold(ext_batteries)
+            data: OUPESData = {
+                "attrs": dict(attrs),
+                "ext_batteries": {s: dict(sd) for s, sd in ext_batteries.items()},
+            }
+            self._live_data = data
+            self._record_soc(data)
+            self._record_energy(data)
+            self._count_soc_rejections(data)
+            self.last_successful_poll = datetime.now()
+            self.note_seen_attributes(data)
+            c_last_push[0] = _time.monotonic()
+            c_push_pending[0] = False
+            self.async_set_updated_data(data)
+
+        def _request_live_push() -> None:
+            """Trailing-edge throttle: push now, or schedule the rest of the window.
+
+            Scheduling the remainder (rather than dropping the request) is what
+            makes this trailing-edge: the last notification of a burst is always
+            published, so the value HA holds is never older than the throttle
+            window after the traffic stopped. May run off the event loop (BLE
+            callback thread), hence the threadsafe scheduling.
+            """
+            if c_push_pending[0]:
+                return
+            wait = self._live_push_interval - (_time.monotonic() - c_last_push[0])
+            if wait > 0:
+                c_push_pending[0] = True
+                # async_call_later lives in helpers.event, not on the
+                # HomeAssistant object - found out on a live station, which is
+                # why this build is field-tested before it is tagged.
+                self.hass.loop.call_soon_threadsafe(
+                    lambda: async_call_later(self.hass, wait, lambda _n: _push_snapshot())
+                )
+            else:
+                self.hass.loop.call_soon_threadsafe(_push_snapshot)
+
         def _apply_parsed(parsed: dict[int, int]) -> None:
             """Merge parsed attribute values into running data dicts."""
             nonlocal current_slot
             if 101 in parsed:
                 slot = parsed[101]
-                current_slot = slot
-                if slot not in ext_batteries:
-                    ext_batteries[slot] = {}
+                # Slot 0 is not a battery. The firmware emits dpid 101 = 0 during
+                # init, before any pack answers, and the old code happily created a
+                # whole "External Battery 0" entity set from it - permanently
+                # unavailable (field report 2026-11-28, Guardian V2 with 3 packs).
+                # Real slots are numbered from 1; ignore anything outside 1..8.
+                if 1 <= slot <= 8:
+                    current_slot = slot
+                    if slot not in ext_batteries:
+                        ext_batteries[slot] = {}
             if 3 in parsed:
                 c_rolling_soc[0] = parsed[3]
             if 22 in parsed:
                 c_rolling_grid[0] = parsed[22]
             for attr, val in parsed.items():
                 if attr in EXT_BATTERY_ATTRS:
-                    ext_batteries[current_slot][attr] = val
-                    if attr == 78:
-                        ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
+                    # Only store per-pack telemetry for a slot that exists. With
+                    # current_slot left at the last valid slot when the firmware
+                    # emits dpid 101 = 0, writing here would silently relabel those
+                    # frames as pack 1.
+                    if current_slot in ext_batteries:
+                        ext_batteries[current_slot][attr] = val
+                        if attr == 78:
+                            ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
                 elif attr != 101:
                     attrs[attr] = val
+                    self._ble_attrs_seen.add(attr)
                     if attr == 30:
                         attrs["last_runtime_min"] = min(val, self._runtime_max_minutes)
 
@@ -387,9 +1156,16 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             """Parse buffered packet sequence and apply results."""
             if not c_pkt_buf:
                 return
-            parsed = parse_packet_sequence(c_pkt_buf)
+            parsed = parse_packet_sequence(c_pkt_buf, packed_certain=self.packed_certain)
+            if parsed:
+                self.link_stats["sequences_parsed"] += 1
+                self.link_stats["values_applied"] += len(parsed)
+            else:
+                self.link_stats["sequences_empty"] += 1
             if parsed:
                 _apply_parsed(parsed)
+                # Data landed: get it to HA now (throttled), not on the next tick.
+                _request_live_push()
                 if self._debug_attrs:
                     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                     self._debug_log_packet(
@@ -402,6 +1178,18 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         def notification_handler(_sender: int, raw: bytearray) -> None:
             if len(raw) < 2:
                 return
+            st = self.link_stats
+            st["notifications"] += 1
+            st["bytes_rx"] += len(raw)
+            if len(st["recent_rx"]) >= 6:
+                del st["recent_rx"][0]
+            st["recent_rx"].append({"i": raw[1] & 0x7F, "len": len(raw), "hex": bytes(raw).hex()})
+            self._note_exchange("rx", self._classify_packet(raw)[0], len(raw))
+            st["last_notification_ago_s"] = 0
+            self._last_notification = _time.monotonic()
+            label = self._classify_packet(raw)[0]
+            st["opcodes"][label] = st["opcodes"].get(label, 0) + 1
+            self.note_refusal(bytes(raw))
             pkt_sn = raw[1]
             pkt_index = pkt_sn & 0x7F
             is_last = bool(pkt_sn & 0x80)
@@ -410,16 +1198,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if self._debug_raw and self._raw_csv_path:
                 ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                 cmd, pi, il = self._classify_packet(raw)
-                try:
-                    with self._raw_csv_path.open(
-                        "a", newline="", encoding="utf-8"
-                    ) as f:
-                        csv.writer(f).writerow([
-                            ts, "RX", cmd, pi,
-                            "Y" if il else "N", raw.hex(),
-                        ])
-                except OSError:
-                    pass
+                self._csv_append(self._raw_csv_path, [[
+                    ts, "RX", cmd, pi,
+                    "Y" if il else "N", raw.hex(),
+                ]])
 
             # Multi-packet reassembly: new idx-0 flushes any prior buffer
             if pkt_index == 0:
@@ -443,12 +1225,20 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             disconnected_callback=on_disconnect,
             max_attempts=2,
         )
+        self._active_client = client
         try:
             await asyncio.sleep(1.8)
             if disconnected_event.is_set():
                 return
 
             await client.start_notify(NOTIFY_CHAR_UUID, notification_handler)
+            st = self.link_stats
+            st["connected"] = True
+            st["connects"] += 1
+            st["link_up_since"] = _time.monotonic()
+            self._link_origin = st["link_up_since"]
+            st["exchange"] = []
+            st["exchange_origin"] = "connect #%d" % st["connects"]
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return
@@ -456,6 +1246,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             for i, pkt in enumerate(self._init_sequence):
                 if disconnected_event.is_set():
                     return
+                self._note_exchange("tx", f"init#{i + 1}", len(pkt))
                 try:
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, pkt, response=False
@@ -466,6 +1257,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                         "Init packet %d error (continuous) on %s: %s",
                         i, self.address, exc,
                     )
+
+            await self._send_experimental_gates(client, disconnected_event)
 
             if self._pending_command is not None:
                 cmd = self._pending_command
@@ -483,13 +1276,14 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
 
             # -- Send settings query (Cmd2) to read current setting values --
-            for qpkt in self._settings_query_pkts:
+            for qpkt in self._settings_query_pkts + self._telemetry_query_pkts:
                 if disconnected_event.is_set():
                     break
                 try:
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, qpkt, response=False
                     )
+                    self._note_exchange("tx", "cmd2_query", len(qpkt))
                     self._debug_log_tx(qpkt, "cmd2_query")
                     await asyncio.sleep(0.15)
                 except BleakError as exc:
@@ -502,17 +1296,41 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             # Keepalive + data-push loop - runs until disconnected or cancelled
             await asyncio.sleep(KEEPALIVE_FIRST_DELAY)
             while not disconnected_event.is_set():
-                if attrs or any(ext_batteries.values()):
-                    data: OUPESData = {
-                        "attrs": dict(attrs),
-                        "ext_batteries": {
-                            s: dict(sd) for s, sd in ext_batteries.items()
-                        },
-                    }
-                    self._live_data = data
-                    self.last_successful_poll = datetime.now()
-                    self.async_set_updated_data(data)
+                # Heartbeat push. With notification-driven pushes in place this
+                # mostly finds the throttle closed and does nothing, which is
+                # correct: it remains the safety net that publishes even if the
+                # station ever answers a keepalive without notifying.
+                self.link_stats["keepalives"] += 1
+                # A station that accepts the connection and answers nothing looks identical to a
+                # healthy link in every user-facing view: entities stay Unknown, no error is
+                # raised. Measured 2026-12-04 (issue #16, Mega/TT): connects 2, keepalives 2,
+                # notifications 0, bytes_rx 0, link dropped - and nothing said so. One warning
+                # per connection, because a silent link retried every 10 s would otherwise
+                # flood the log.
+                st_l = self.link_stats
+                if (not c_unparsed_warned[0] and st_l["notifications"] >= 20
+                        and st_l["sequences_parsed"] == 0):
+                    c_unparsed_warned[0] = True
+                    _LOGGER.warning(
+                        "%s: receiving frames but parsing none - %d notifications, %d bytes, "
+                        "0 sequences parsed. The station speaks a format this build does not "
+                        "decode; diagnostics carry the last frames received under "
+                        "'connection.recent_rx'",
+                        self.device_name or self.address, st_l["notifications"], st_l["bytes_rx"],
+                    )
+                if not c_silent_warned[0] and self.link_stats["keepalives"] >= 3 and not self.link_stats["notifications"]:
+                    c_silent_warned[0] = True
+                    _LOGGER.warning(
+                        "%s: the link is up and answering nothing - %d keepalives sent, 0 "
+                        "bytes received. The station accepts the connection and then stays "
+                        "silent, which is a refusal rather than a decode problem. Diagnostics "
+                        "carry the same counters under 'connection'",
+                        self.device_name or self.address,
+                        self.link_stats["keepalives"],
+                    )
+                _push_snapshot()
 
+                self._note_exchange("tx", "keepalive", len(KEEPALIVE_PKT))
                 try:
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, KEEPALIVE_PKT, response=False
@@ -546,10 +1364,114 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             )
             raise
         finally:
+            if self._active_client is client:
+                self._active_client = None
             try:
-                await client.disconnect()
+                # shield(): if this task is being cancelled as part of an HA
+                # reload/shutdown, a plain await would be interrupted before
+                # the disconnect reaches the ESP32, leaking the proxy's
+                # connection slot. shield() lets the disconnect finish in the
+                # background even if our caller no longer waits for it.
+                await asyncio.shield(asyncio.wait_for(client.disconnect(), 5.0))
             except Exception:  # noqa: BLE001
                 pass
+
+    def start_lan_session(self) -> None:
+        """Start the optional LAN session keeper (issue #18, 2026-12-06).
+
+        The station only streams readable BLE telemetry while something holds a network session;
+        the reporter proved it by leaving the vendor app open on wifi with the phone's Bluetooth
+        off. This holds an equivalent subscription from Home Assistant. Read-only: it subscribes,
+        asks for attributes and merges what arrives - it never writes to the station.
+        """
+        if self._lan_task is not None and not self._lan_task.done():
+            return
+        opts = self.entry.options if self.entry else {}
+        host = str(opts.get(CONF_TCP_HOST) or "").strip()
+        if not opts.get(CONF_LAN_SESSION) or not host:
+            return
+        self.lan_session_stats.update(
+            enabled=True, host=host, port=int(opts.get(CONF_TCP_PORT) or DEFAULT_TCP_PORT)
+        )
+        self._lan_task = self.hass.async_create_background_task(
+            self._run_lan_session(host, int(opts.get(CONF_TCP_PORT) or DEFAULT_TCP_PORT)),
+            name=f"oupes_lan_session_{self.address}",
+        )
+
+    async def _run_lan_session(self, host: str, port: int) -> None:
+        """Hold the network session. Deliberately publishes nothing (2026-12-07, issue #18).
+
+        The station only streams readable Bluetooth telemetry while something holds a network
+        session, so this exists to hold one. It used to merge what it read into the snapshot as
+        well, and that caused the reporter's Battery Charge to flip between 100 % (Bluetooth) and
+        32 % (this channel) - the two genuinely disagree, and a second source of truth for the same
+        entity is a bug whichever one is right. Since 2.0.14 decodes the 0x02-tagged frames,
+        everything the LAN channel could add already arrives over Bluetooth.
+
+        What it still does: connects, subscribes, asks for attributes so the station keeps the
+        session alive, and records counters for diagnostics. Read-only.
+        """
+        stats = self.lan_session_stats
+        try:
+            def _on_event(kind: str, detail: str = "") -> None:
+                if kind == "connect":
+                    stats["connected"] = True
+                    stats["connects"] += 1
+                elif kind in ("disconnect", "error"):
+                    stats["connected"] = False
+                    stats["disconnects"] += 1
+                    stats["last_close"] = f"{kind}: {detail}"[:200]
+
+            async for attrs in async_tcp_stream(
+                host, port, self.device_id, self.device_key, on_event=_on_event
+            ):
+                stats["connected"] = True
+                stats["messages"] += 1
+                stats["attributes"] = len(attrs)
+        except OupesTcpAuthError as exc:
+            stats["last_error"] = f"station rejected the subscription: {exc}"
+            _LOGGER.warning(
+                "%s: LAN session rejected - device id or device key does not match (%s)",
+                self.device_name or self.address, exc,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - keep BLE alive whatever happens here
+            stats["last_error"] = str(exc)
+            _LOGGER.debug("LAN session stopped: %s", exc, exc_info=True)
+        finally:
+            stats["connected"] = False
+
+    def stop_lan_session(self) -> None:
+        if self._lan_task is not None and not self._lan_task.done():
+            self._lan_task.cancel()
+        self._lan_task = None
+        self.lan_session_stats["connected"] = False
+
+    async def async_shutdown(self) -> None:
+        """Stop polling AND release the held BLE connection.
+
+        Idempotent: called early on the HA-stop bus event *and* again from
+        async_unload_entry; the second call must not re-disconnect a fresh
+        client an in-flight reload may already have opened.
+
+        The base class cancels the update task; it knows nothing about the
+        long-lived client the continuous task keeps open. Without this, every
+        config-entry reload or HA restart strands one GATT connection on the
+        BLE proxy, and two or three of those wedge the proxy for everything.
+        """
+        self.stop_lan_session()
+        if getattr(self, "_shutdown_started", False):
+            return
+        self._shutdown_started = True
+        self.stop_continuous_connection()
+        client, self._active_client = self._active_client, None
+        if client is not None:
+            try:
+                await asyncio.shield(asyncio.wait_for(client.disconnect(), 5.0))
+            except Exception:  # noqa: BLE001
+                pass
+        await super().async_shutdown()
 
     # -- Internal BLE connection logic ----------------------------------------
 
@@ -585,22 +1507,35 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             """Merge parsed attribute values into running data dicts."""
             nonlocal got_data, current_slot
             got_data = True
+            self.station_ownership = "home_assistant"
             if 101 in parsed:
                 slot = parsed[101]
-                current_slot = slot
-                if slot not in ext_batteries:
-                    ext_batteries[slot] = {}
+                # Slot 0 is not a battery. The firmware emits dpid 101 = 0 during
+                # init, before any pack answers, and the old code happily created a
+                # whole "External Battery 0" entity set from it - permanently
+                # unavailable (field report 2026-11-28, Guardian V2 with 3 packs).
+                # Real slots are numbered from 1; ignore anything outside 1..8.
+                if 1 <= slot <= 8:
+                    current_slot = slot
+                    if slot not in ext_batteries:
+                        ext_batteries[slot] = {}
             if 3 in parsed:
                 rolling_soc[0] = parsed[3]
             if 22 in parsed:
                 rolling_grid[0] = parsed[22]
             for attr, val in parsed.items():
                 if attr in EXT_BATTERY_ATTRS:
-                    ext_batteries[current_slot][attr] = val
-                    if attr == 78:
-                        ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
+                    # Only store per-pack telemetry for a slot that exists. With
+                    # current_slot left at the last valid slot when the firmware
+                    # emits dpid 101 = 0, writing here would silently relabel those
+                    # frames as pack 1.
+                    if current_slot in ext_batteries:
+                        ext_batteries[current_slot][attr] = val
+                        if attr == 78:
+                            ext_batteries[current_slot]["last_runtime_min"] = min(val, self._runtime_max_minutes)
                 elif attr != 101:
                     attrs[attr] = val
+                    self._ble_attrs_seen.add(attr)
                     if attr == 30:
                         attrs["last_runtime_min"] = min(val, self._runtime_max_minutes)
 
@@ -608,7 +1543,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             """Parse buffered packet sequence and apply results."""
             if not o_pkt_buf:
                 return
-            parsed = parse_packet_sequence(o_pkt_buf)
+            parsed = parse_packet_sequence(o_pkt_buf, packed_certain=self.packed_certain)
             if parsed:
                 _apply_parsed(parsed)
                 if self._debug_attrs:
@@ -623,6 +1558,18 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         def notification_handler(_sender: int, raw: bytearray) -> None:
             if len(raw) < 2:
                 return
+            st = self.link_stats
+            st["notifications"] += 1
+            st["bytes_rx"] += len(raw)
+            if len(st["recent_rx"]) >= 6:
+                del st["recent_rx"][0]
+            st["recent_rx"].append({"i": raw[1] & 0x7F, "len": len(raw), "hex": bytes(raw).hex()})
+            self._note_exchange("rx", self._classify_packet(raw)[0], len(raw))
+            st["last_notification_ago_s"] = 0
+            self._last_notification = _time.monotonic()
+            label = self._classify_packet(raw)[0]
+            st["opcodes"][label] = st["opcodes"].get(label, 0) + 1
+            self.note_refusal(bytes(raw))
             pkt_sn = raw[1]
             pkt_index = pkt_sn & 0x7F
             is_last = bool(pkt_sn & 0x80)
@@ -631,16 +1578,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if self._debug_raw and self._raw_csv_path:
                 ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                 cmd, pi, il = self._classify_packet(raw)
-                try:
-                    with self._raw_csv_path.open(
-                        "a", newline="", encoding="utf-8"
-                    ) as f:
-                        csv.writer(f).writerow([
-                            ts, "RX", cmd, pi,
-                            "Y" if il else "N", raw.hex(),
-                        ])
-                except OSError:
-                    pass
+                self._csv_append(self._raw_csv_path, [[
+                    ts, "RX", cmd, pi,
+                    "Y" if il else "N", raw.hex(),
+                ]])
 
             # Multi-packet reassembly: new idx-0 flushes any prior buffer
             if pkt_index == 0:
@@ -672,6 +1613,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
             # -- Step 2: subscribe to notifications -----------------------
             await client.start_notify(NOTIFY_CHAR_UUID, notification_handler)
+            st = self.link_stats
+            st["connected"] = True
+            st["connects"] += 1
+            st["link_up_since"] = _time.monotonic()
+            self._link_origin = st["link_up_since"]
+            st["exchange"] = []
+            st["exchange_origin"] = "connect #%d" % st["connects"]
             await asyncio.sleep(0.2)
             if disconnected_event.is_set():
                 return True, data
@@ -691,6 +1639,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                         "Init packet %d error on %s: %s", i, self.address, exc
                     )
 
+            await self._send_experimental_gates(client, disconnected_event)
+
             # -- Step 3b: send any queued command -------------------------
             if self._pending_command is not None:
                 cmd = self._pending_command
@@ -708,13 +1658,14 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
 
             # -- Step 3c: send settings query (Cmd2) ---------------------
-            for qpkt in self._settings_query_pkts:
+            for qpkt in self._settings_query_pkts + self._telemetry_query_pkts:
                 if disconnected_event.is_set():
                     break
                 try:
                     await client.write_gatt_char(
                         WRITE_CHAR_UUID, qpkt, response=False
                     )
+                    self._note_exchange("tx", "cmd2_query", len(qpkt))
                     self._debug_log_tx(qpkt, "cmd2_query")
                     await asyncio.sleep(0.15)
                 except BleakError as exc:
@@ -766,4 +1717,6 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except Exception:  # noqa: BLE001
                 pass
 
+        self._merge_attr_hold(attrs)
+        self._merge_pack_hold(ext_batteries)
         return False, data
