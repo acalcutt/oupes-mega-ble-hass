@@ -88,6 +88,15 @@ def test_issue_18_telemetry_frame_reads_ac_output_bitmask():
     assert 5 not in data, "no phantom AC Output Power = 0"
 
 
+def test_mega1_dc_load_is_not_counted_twice():
+    """On the Mega 1 dpid 4 is AC + DC (issue #18: d4 122 = AC 116 + USB-A 5), so the total load is
+    dpid 5 plus the DC outputs; adding dpid 4 to them counted the USB-A load twice."""
+    from custom_components.oupes_mega_ble.protocol import total_load_w
+
+    assert total_load_w({4: 122, 5: 116, 6: 0, 7: 0, 8: 5}) == 121
+    assert total_load_w({4: 800, 6: 60}) == 860, "without dpid 5, dpid 4 is still the AC figure"
+
+
 def test_issue_18_frame_starting_with_a_tag_is_ac_output_power():
     """Byte 2 is the first entry's tag, not a Cmd2 echo: 02 02 05 72 is AC Output Power = 114 W."""
     data = _parse("01800202057202021525020216250202170000aa")

@@ -48,8 +48,8 @@ ATTR_MAP: dict[int, tuple[str, str]] = {
     1:   ("AC Output",               "bool"),
     2:   ("DC Output",               "bool"),
     3:   ("Battery",                 "pct"),
-    4:   ("AC Output Power",         "W"),
-    5:   ("Unknown (attr 5)",       "raw"),  # WARNING mirrors AC output W in all conditions (incl. pure discharge); likely a second AC output measurement point
+    4:   ("Total Output Power",      "W"),  # Mega 1: AC + DC; Guardian: AC only (see _OUTPUT_POWER_DPIDS)
+    5:   ("AC Output Power",         "W"),  # the AC outlets; what the Cleanergy app shows as AC
     6:   ("DC 12V Output",          "W"),   # cigarette lighter / car charger port
     7:   ("USB-C Output",            "W"),   # confirmed USB-C port output wattage
     8:   ("USB-A Output",            "W"),
@@ -1369,18 +1369,25 @@ def time_to_full_minutes(missing_wh: float | None, net_charge_w: object) -> floa
     return round(minutes, 1)
 
 
-# Every output-power register the station reports. Proven against the
-# streaming CSV: with DC/USB loads burning 100-200 W, dpid 4 never moved
-# (170,383 packs show AC-only; 8 packs with live DC load prove the rest are
-# ADDITIVE, not reflected). Runtime math that ignores these overestimates
-# the time left whenever anyone charges a phone or runs the 12 V socket.
-_OUTPUT_POWER_DPIDS: tuple[int, ...] = (4, 6, 7, 8)  # AC, 12V, USB-C, USB-A
+# Every output-power register the station reports: AC (dpid 5), 12V, USB-C, USB-A. Runtime math that
+# ignores the DC ones overestimates the time left whenever anyone charges a phone or runs the 12 V socket.
+#
+# AC comes from dpid 5, the AC outlets on every family (it is what the Cleanergy app shows as AC).
+# dpid 4 is not the same on every family: on the Guardian it is AC only - with DC/USB loads burning
+# 100-200 W it never moved (170,383 packs; 8 packs with live DC load prove the DC registers are ADDITIVE)
+# - but on the Mega 1 it is AC plus DC, measured on two units: 2026-04 btsnoop captures (d4 - d5 tracks
+# the DC watts; USB-C 2 W alone gives d4 = 2) and issue #18 (d4 122 = AC 116 + USB-A 5). Summing dpid 4
+# with 6/7/8 counted a Mega 1's DC load twice, so dpid 4 is only the fallback when dpid 5 is missing.
+_OUTPUT_POWER_DPIDS: tuple[int, ...] = (5, 6, 7, 8)  # AC, 12V, USB-C, USB-A
 
 
 def total_load_w(attrs: dict[int, int]) -> float | None:
     """Sum of all reported output powers (W). Missing dpids count as 0;
     None only when the station reported no output register at all."""
-    vals = [attrs[k] for k in _OUTPUT_POWER_DPIDS if isinstance(attrs.get(k), (int, float))]
+    present = {k: attrs[k] for k in (4, *_OUTPUT_POWER_DPIDS) if isinstance(attrs.get(k), (int, float))}
+    if 5 not in present and 4 in present:
+        present[5] = present[4]  # no AC register: dpid 4 is the next best (AC on the Guardian)
+    vals = [present[k] for k in _OUTPUT_POWER_DPIDS if k in present]
     return float(sum(vals)) if vals else None
 
 

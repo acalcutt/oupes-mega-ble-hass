@@ -824,7 +824,7 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
             # don't need an hour of data to calculate this").  The
             # station's own inlet registers already answer the question:
             # everything flowing in (dpid 21 - solar, grid, whatever) minus
-            # what the house takes on the AC output (dpid 4) IS the charge
+            # what the outputs take (dpid 4: AC + DC on the Mega 1, AC only on the Guardian) IS the charge
             # rate; one measured constant (protocol.CHARGE_PATH_EFFICIENCY,
             # fitted from the stored-Wh tank slope against net input on two
             # live Guardian sessions) turns it into pack-side watts.  No

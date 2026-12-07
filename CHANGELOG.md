@@ -28,6 +28,10 @@
 * Settings in a single-packet reply reach their entities (screen and standby timeouts, battery limits,
   ECO settings, AC charge power): the decoder only accepted readings, so these were dropped unless a
   reply spanned packets.
+* Runtime Left no longer counts a Mega 1's DC load twice. On the Mega 1, dpid 4 (Total Output Power) is AC
+  plus DC - measured on two units - while on the Guardian it is AC only; the load is now AC from dpid 5
+  plus the 12 V and USB outputs. The README documents dpid 4 and 5 per family; AC Output Power (dpid 5)
+  is what the Cleanergy app shows as AC.
 
 ## 2.0.20 - 2026-12-07
 
