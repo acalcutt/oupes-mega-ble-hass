@@ -281,6 +281,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # was not enough, because a poll that happens to omit an attribute let the LAN value in and
         # it survived until the next BLE frame. A value Bluetooth has ever reported wins outright.
         self._ble_attrs_seen: set[int] = set()
+        # Last value of every attribute, with the time it was last seen. The station drops a BLE
+        # connection every 28.2 s - measured across five of issue #18's captures, identically with
+        # the vendor app open or closed - so a reconnect is normal operation, not an error. Each
+        # new connection used to start from an empty snapshot, which made every sensor blink to
+        # Unavailable for most of each cycle. Values are carried across reconnects and expire on the
+        # stale timeout, so nothing older than that is ever presented as current.
+        self._attr_hold: dict[int, tuple[float, int]] = {}
         # How many SoC values the plausibility guard has refused since HA
         # started (see protocol.SOC_PLAUSIBLE_MAX). Published as an attribute
         # on Combined Battery Reserve: a line held flat by the guard and a
@@ -498,6 +505,20 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             self._csv_append(self._attr_csv_path, rows)
 
     # -- Public coordinator interface -----------------------------------------
+
+    def _merge_attr_hold(self, target: dict[int, int]) -> None:
+        """Carry attribute values across reconnects, bounded by the stale timeout."""
+        now = _time.monotonic()
+        ttl = self.stale_timeout.total_seconds()
+        for attr, val in target.items():
+            if attr == 101:  # pack slot marker, not a reading
+                continue
+            self._attr_hold[attr] = (now, val)
+        for attr, (seen_at, val) in list(self._attr_hold.items()):
+            if now - seen_at > ttl:
+                del self._attr_hold[attr]
+                continue
+            target.setdefault(attr, val)
 
     def _merge_pack_hold(self, target: dict[int, dict[int, int]]) -> None:
         """Carry each expansion pack's last values forward until the stale timeout expires.
@@ -1058,6 +1079,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
             if not (attrs or any(ext_batteries.values())):
                 return
+            self._merge_attr_hold(attrs)
             self._merge_pack_hold(ext_batteries)
             data: OUPESData = {
                 "attrs": dict(attrs),
@@ -1706,5 +1728,6 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             except Exception:  # noqa: BLE001
                 pass
 
+        self._merge_attr_hold(attrs)
         self._merge_pack_hold(ext_batteries)
         return False, data
