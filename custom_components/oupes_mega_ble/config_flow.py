@@ -414,15 +414,18 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         in a state that parses to nothing (issue #16). Entries created before this existed
         are unaffected: they carry no transport key and resolve to BLE.
         """
-        if user_input is not None:
-            if user_input.get("path") == TRANSPORT_TCP:
-                return await self.async_step_tcp()
-            return await self.async_step_ble_manual()
-
+        # A menu option is the id of the step HA runs next (async_step_<option>); the form
+        # never comes back here, so each option needs its own step method.
         return self.async_show_menu(
             step_id="user",
             menu_options=[TRANSPORT_BLE, TRANSPORT_TCP],
         )
+
+    async def async_step_ble(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """The menu's Bluetooth option (TRANSPORT_BLE): the manual Bluetooth form."""
+        return await self.async_step_ble_manual(user_input)
 
     async def async_step_tcp(
         self, user_input: dict[str, Any] | None = None
@@ -559,10 +562,14 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Both families are offered as a suggested address. Filtering on "TT"
         # alone predates Guardian support and left anyone adding a "WP" station by
         # hand with an empty field and no hint that the station was right there.
+        # Stations that already have an entry are left out, so a second station's address is
+        # the one suggested, not the first one's again.
+        configured = self._async_current_ids()
         discovered = [
             svc
             for svc in async_discovered_service_info(self.hass)
             if (svc.name or "").strip().upper().startswith(("TT", "WP"))
+            and svc.address.upper() not in configured
         ]
         suggested_address = discovered[0].address if discovered else ""
         # The name is not cosmetic: entity ids are built from it, so a station added by hand and
