@@ -83,7 +83,7 @@ old_master = re.search(r'^## master\n(.*?)(?=^## |\Z)', changelog, re.M | re.S).
 headings = re.findall(r'^### [^\n]+$', old_master, re.M)
 bullet = (re.search(r'^([-*]) ', old_master, re.M) or re.match('(-)', '-')).group(1)
 if headings:
-    master_section = '## master\n' + ''.join(f'{h}\n{bullet} {PLACEHOLDER}\n\n' for h in headings) + '\n'
+    master_section = '## master\n' + ''.join(f'{h}\n{bullet} {PLACEHOLDER}\n\n' for h in headings)
 else:
     master_section = f'## master\n\n{bullet} {PLACEHOLDER}\n\n'
 
