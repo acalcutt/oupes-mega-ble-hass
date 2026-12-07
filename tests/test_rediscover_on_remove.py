@@ -64,7 +64,7 @@ def test_the_bluetooth_form_skips_stations_already_set_up():
     step = next(node for node in ast.walk(ast.parse(source))
                 if isinstance(node, ast.AsyncFunctionDef) and node.name == "async_step_ble_manual")
     body = ast.get_source_segment(source, step)
-    assert "_async_current_ids()" in body and "not in configured" in body
+    assert "_async_current_ids(include_ignore=False)" in body and "not in configured" in body
 
 
 if __name__ == "__main__":

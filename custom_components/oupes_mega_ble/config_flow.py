@@ -563,8 +563,8 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # alone predates Guardian support and left anyone adding a "WP" station by
         # hand with an empty field and no hint that the station was right there.
         # Stations that already have an entry are left out, so a second station's address is
-        # the one suggested, not the first one's again.
-        configured = self._async_current_ids()
+        # the one suggested, not the first one's again. An ignored station is still suggested.
+        configured = self._async_current_ids(include_ignore=False)
         discovered = [
             svc
             for svc in async_discovered_service_info(self.hass)
