@@ -152,6 +152,12 @@ device over BLE and exposes sensors, switches, and settings entities.
 
 ## Installation
 
+> **Moving between repositories, or starting over?** Read
+> [`docs/MIGRATING.md`](docs/MIGRATING.md) first. Uninstalling a custom integration removes its config
+> entry, and on the next start Home Assistant purges the entities that belonged to it — entity IDs
+> change and automations pointed at them break. Switching update sources does not require an
+> uninstall.
+
 ### Before you install: can Home Assistant see Bluetooth?
 
 This is a Bluetooth integration. Home Assistant needs a Bluetooth radio it can use,
