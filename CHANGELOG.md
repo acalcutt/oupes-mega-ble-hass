@@ -1,3 +1,12 @@
+## 2.0.16 - 2026-12-06
+
+* Diagnostics open with a **summary**: a plain verdict ("values are landing", "the station is
+  answering but nothing parsed", "connected, station silent", plus "LAN session is not reaching the
+  station" when that is the case), then version, transport, `values_applied`, notifications, attributes
+  present right now, the LAN session's own counters and how many entities are not reporting. Issue #18
+  produced files where one question needed four sections read in the right order; the summary answers
+  it at the top, and everything below it is unchanged.
+
 ## 2.0.15 - 2026-12-06
 
 * The LAN session now also asks for the car-port and USB watts (6, 7, 8) and the expansion-pack group

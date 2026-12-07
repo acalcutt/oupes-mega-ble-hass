@@ -37,6 +37,61 @@ from .const import (
 REDACTED = "**redacted**"
 
 
+def _summary(
+    entry, data: dict, stats: dict, lan: dict, silent: int, live: dict
+) -> dict:
+    """One readable verdict, derived from the sections below rather than duplicating them.
+
+    Deliberately opinionated: the point is that a maintainer (or the reporter) can tell a healthy
+    file from a broken one in one glance, without knowing which counters matter.
+    """
+    version = ""
+    try:
+        from homeassistant.loader import async_get_integration  # noqa: F401  (API shape only)
+
+        version = str(entry.version or "")
+    except Exception:  # noqa: BLE001 - version is nice-to-have, never fatal
+        version = str(entry.version or "")
+
+    attrs = live.get("attrs") or {}
+    applied = int(stats.get("values_applied") or 0)
+    notifications = int(stats.get("notifications") or 0)
+    lan_on = bool(lan.get("enabled"))
+    lan_up = bool(lan.get("connected"))
+
+    if applied > 0:
+        verdict = "values are landing"
+    elif notifications > 0:
+        verdict = "the station is answering but nothing parsed"
+    elif int(stats.get("connects") or 0) > 0:
+        verdict = "connected, station silent"
+    else:
+        verdict = "no connection recorded yet"
+
+    if lan_on and not lan_up:
+        verdict += "; LAN session is not reaching the station"
+
+    return {
+        "verdict": verdict,
+        "version": version,
+        "transport": data.get(CONF_TRANSPORT) or TRANSPORT_BLE,
+        "connected": bool(stats.get("connected")),
+        "values_applied": applied,
+        "notifications": notifications,
+        "attributes_now": len(attrs),
+        "lan_session": {
+            "enabled": lan_on,
+            "connected": lan_up,
+            "connects": lan.get("connects"),
+            "disconnects": lan.get("disconnects"),
+            "messages": lan.get("messages"),
+            "attributes": lan.get("attributes"),
+            "last_close": lan.get("last_close") or "",
+        },
+        "entities_not_reporting": silent,
+    }
+
+
 def _mask_hardware(value: object) -> str:
     """Keep the vendor part of a hardware id, mask the rest.
 
@@ -126,7 +181,14 @@ async def async_get_config_entry_diagnostics(
         or hass.states.get(entity.entity_id).state in ("unknown", "unavailable")
     )
 
+    lan = dict(getattr(coordinator, "lan_session_stats", {}) or {})
+    summary = _summary(entry, data, stats, lan, len(silent), live)
+
     return {
+        # Plain-language verdict first (2026-12-06): a report decides between "the station answers
+        # us" and "only the vendor app gets those values", and that judgement used to require
+        # reading four sections in the right order. Everything below is unchanged.
+        "summary": summary,
         "entry": {
             "title": entry.title,
             "domain": entry.domain,
@@ -178,7 +240,7 @@ async def async_get_config_entry_diagnostics(
         "connection": stats,
         # Read-only LAN session keeper state (issue #18): whether it is on, whether it holds a
         # session, and what it has read. No payloads, nothing that identifies the owner.
-        "lan_session": dict(getattr(coordinator, "lan_session_stats", {}) or {}),
+        "lan_session": lan,
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),
             "user_id": REDACTED if raw_uid else "",
