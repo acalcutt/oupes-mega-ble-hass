@@ -1,3 +1,14 @@
+## 2.0.19 - 2026-12-06
+
+* Sensor values survive a Bluetooth reconnect. Five of issue #18's captures give the same number:
+  `last_disconnect_after_s` is 28.2 seconds in every one, with the vendor app open and closed, across
+  five different builds - so the station drops a BLE connection on its own schedule and reconnecting
+  is normal operation, not an error. Each new connection used to publish only what it had seen so far,
+  which made every sensor blink to Unavailable for most of each cycle even though the values were
+  already known. They are now carried across reconnects and expire on the stale timeout, so nothing
+  older than that is ever presented as current. The pack slot marker (dpid 101) is deliberately not
+  held, because holding it would attribute later frames to an old slot.
+
 ## 2.0.18 - 2026-12-06
 
 * Battery Charge no longer flips between 100 % and 32 %. Measured on issue #18 with 2.0.17: every one
