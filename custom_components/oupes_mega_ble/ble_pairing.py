@@ -22,9 +22,16 @@ from bleak_retry_connector import establish_connection
 from homeassistant.components.bluetooth import async_ble_device_from_address
 from homeassistant.core import HomeAssistant
 
+from .claim_seq import POKE_KEEPALIVE, build_app_claim_plan
 from .protocol import WRITE_CHAR_UUID, NOTIFY_CHAR_UUID, _crc8, build_init_sequence
 
 _LOGGER = logging.getLogger(__name__)
+
+# APP_CLAIM_SEQUENCE - send the app's two packets (0x03 claim carrying the token, then 0x01 AUTH)
+# exactly as captured on 2026-12-02, instead of our own order (AUTH, polls, 0x03 burst).
+# Wired into _pairing_cycle (2026-12-03): before that the flag existed and was never read, so
+# turning it on changed nothing and every attempt still ran the legacy 7-step flow.
+APP_CLAIM_SEQUENCE = False
 
 # Dummy MQTT token (30 chars, alphanumeric).  The device stores this for cloud
 # use; for BLE-only / HA-only setups it is irrelevant, but the claim packet
@@ -39,6 +46,10 @@ class PairingResult(Enum):
     DEVICE_NOT_FOUND = "device_not_found"
     CONNECTION_FAILED = "connection_failed"
     TIMEOUT = "timeout"
+    # The station answered with 03 80 01 01 01: it does not recognise the pair we sent.
+    # Distinct from TIMEOUT on purpose - measured 2026-12-03, a refused claim was being
+    # reported as SUCCESS because any notification at all set the flag.
+    REFUSED = "refused"
 
 
 def _ts_pkt(prefix: int) -> bytes:
@@ -92,6 +103,9 @@ async def async_pair_device(
     ssid: str = "",
     psk: str = "",
     region: str = "wp-cn",
+    open_id: str = "",
+    user_id: int = 0,
+    token: str = "",
 ) -> PairingResult:
     """Run the full BLE pairing flow for an OUPES Mega device.
 
@@ -101,6 +115,12 @@ async def async_pair_device(
         device_key: 10-character hex key to program.
         max_cycles: Maximum reconnect cycles to attempt.
         progress_callback: Optional async callable(msg: str) for UI updates.
+        open_id: Guardian / D5 V2 only - the account openId that belongs in the
+            AUTH frame. Required on "WP" stations: without it the station
+            answers the AUTH with ``03 80 01 01 01`` and drops the link about
+            four seconds after connecting, so a claim that looked successful
+            would leave the device unusable. Leave empty for legacy stations.
+        user_id: Guardian / D5 V2 only - the numeric account id.
 
     Returns:
         PairingResult indicating outcome.
@@ -114,6 +134,7 @@ async def async_pair_device(
             except Exception:  # noqa: BLE001
                 pass
 
+    last_result = PairingResult.TIMEOUT
     for cycle in range(1, max_cycles + 1):
         await _report(f"Cycle {cycle}/{max_cycles}: looking for device...")
 
@@ -146,7 +167,11 @@ async def async_pair_device(
             ssid=ssid,
             psk=psk,
             region=region,
+            open_id=open_id,
+            user_id=user_id,
+            token=token,
         )
+        last_result = result
         if result == PairingResult.SUCCESS:
             return result
 
@@ -154,7 +179,11 @@ async def async_pair_device(
             await _report(f"Cycle {cycle} did not confirm - retrying...")
             await asyncio.sleep(3)
 
-    return PairingResult.TIMEOUT
+    # Report the outcome of the last cycle instead of flattening everything to TIMEOUT: a dropped
+    # link (CONNECTION_FAILED) and a station that refused the payload (TIMEOUT) are different
+    # bugs and the log has to say which. Measured 2026-12-03: every attempt was reported TIMEOUT
+    # 1 ms after "Handshake polling...", i.e. the link was already gone.
+    return last_result
 
 
 async def _pairing_cycle(
@@ -164,19 +193,25 @@ async def _pairing_cycle(
     ssid: str = "",
     psk: str = "",
     region: str = "wp-cn",
+    open_id: str = "",
+    user_id: int = 0,
+    token: str = "",
 ) -> PairingResult:
     """Execute one full pairing cycle on a single BLE connection."""
 
     claim_accepted = False
     auth_configured = False
     got_telemetry = False
+    refused = False
 
     def on_notify(_h, data: bytearray):
-        nonlocal claim_accepted, auth_configured, got_telemetry
+        nonlocal claim_accepted, auth_configured, got_telemetry, refused
         pkt = bytes(data)
         if len(pkt) < 5:
             return
         prefix = pkt[0]
+        if prefix in (0x01, 0x03) and pkt[1] == 0x80 and pkt[2] == 0x01 and pkt[3] == 0x01                 and pkt[4] == 0x01:
+            refused = True
         if prefix == 0x03 and pkt[1] == 0x80 and pkt[2] == 0x01 and pkt[4] == 0x00:
             claim_accepted = True
         elif prefix == 0x01 and pkt[1] == 0x80 and pkt[2] == 0x01 and pkt[4] == 0x00:
@@ -198,78 +233,113 @@ async def _pairing_cycle(
         await client.start_notify(NOTIFY_CHAR_UUID, on_notify)
         await asyncio.sleep(1.5)
 
-        # Step 1: AUTH
-        auth_seq = build_init_sequence(
-            key,
-            ssid=ssid,
-            psk=psk,
-            region=region,
-        )
-        for pkt in auth_seq:
-            await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
-            await asyncio.sleep(0.08)
-        await asyncio.sleep(1.0)
-
-        # Step 2: 0x03 handshake polling (~5s)
-        await report("Handshake polling...")
-        for _ in range(17):
-            await client.write_gatt_char(
-                WRITE_CHAR_UUID, _ts_pkt(0x03), response=False
+        if APP_CLAIM_SEQUENCE:
+            # The app's order, from claim-logged-in.pcap: the 0x03 claim packet (token in the
+            # openId slot, SSID slot filled 0x02) goes FIRST, then ~0.5 s later the plain 0x01
+            # AUTH (SSID slot filled 0x01). No 0x03 polling between them - the capture has none.
+            await report("Sending app claim sequence...")
+            # The whole captured sequence, with the app's own pacing: hello, claim, hello,
+            # short AUTH, three pokes. See claim_seq.build_app_claim_plan for the timings
+            # and tests/test_claim_app_sequence_capture.py for the pinned bytes.
+            plan = build_app_claim_plan(
+                key, user_id=user_id, token=token or _DUMMY_TOKEN.decode("ascii"),
+                # Real credentials only reach the claim when the caller supplies them; the
+                # capture-exact path stays the default.
+                ssid=ssid, psk=psk,
             )
-            await asyncio.sleep(0.3)
-            if claim_accepted or auth_configured:
-                break
-
-        # Step 3: timestamp + re-AUTH
-        await client.write_gatt_char(
-            WRITE_CHAR_UUID, _ts_pkt(0x01), response=False
-        )
-        await asyncio.sleep(0.05)
-        for pkt in auth_seq:
-            await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
-            await asyncio.sleep(0.08)
-
-        # Step 4: more 0x03 handshake polling
-        for _ in range(17):
-            await client.write_gatt_char(
-                WRITE_CHAR_UUID, _ts_pkt(0x03), response=False
+            for delay_ms, pkt in plan:
+                await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
+                await asyncio.sleep(delay_ms / 1000.0)
+            await report("Claim sent, waiting for the station...")
+            # The app keeps poking while it waits; the station's answer in the capture came
+            # 1 ms after the second poke, so keep the same keepalive going while we listen.
+            for _ in range(30):
+                if claim_accepted or auth_configured or got_telemetry:
+                    break
+                await client.write_gatt_char(WRITE_CHAR_UUID, POKE_KEEPALIVE, response=False)
+                await asyncio.sleep(0.2)
+        else:
+            # The legacy 7-step flow: AUTH, 0x03 poll, re-AUTH, poll, 10-packet claim, keepalive.
+            # Kept unchanged so a released build still behaves exactly as before.
+            #
+            # On a Guardian / D5 V2 this AUTH must be the account-bound config-net-info
+            # frame, which build_init_sequence() only selects when an identity is
+            # supplied; an identity-less AUTH is answered and then dropped. With an
+            # SSID present the legacy frame is still used, which is why WiFi setup on
+            # this family is listed as untested in the README.
+            auth_seq = build_init_sequence(
+                key,
+                ssid=ssid,
+                psk=psk,
+                region=region,
+                open_id=open_id,
+                user_id=user_id,
             )
-            await asyncio.sleep(0.3)
-            if claim_accepted or auth_configured:
-                break
+            for pkt in auth_seq:
+                await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
+                await asyncio.sleep(0.08)
+            await asyncio.sleep(1.0)
 
-        # Step 5: CLAIM data
-        await report("Sending claim data...")
-        claim_seq = _build_claim(key)
-        for pkt in claim_seq:
-            await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
-            await asyncio.sleep(0.05)
+            # Step 2: 0x03 handshake polling (~5s)
+            await report("Handshake polling...")
+            for _ in range(17):
+                await client.write_gatt_char(
+                    WRITE_CHAR_UUID, _ts_pkt(0x03), response=False
+                )
+                await asyncio.sleep(0.3)
+                if claim_accepted or auth_configured:
+                    break
 
-        # Step 6: keepalive + wait for confirmation
-        keepalive = bytes.fromhex(
-            "0180030254010000000000000000000000000076"
-        )
-        await client.write_gatt_char(WRITE_CHAR_UUID, keepalive, response=False)
-        await asyncio.sleep(5.0)
-
-        if not (claim_accepted or auth_configured or got_telemetry):
-            await client.write_gatt_char(
-                WRITE_CHAR_UUID, keepalive, response=False
-            )
-            await asyncio.sleep(5.0)
-
-        # Step 7: final AUTH verification
-        if not auth_configured and not got_telemetry:
+            # Step 3: timestamp + re-AUTH
             await client.write_gatt_char(
                 WRITE_CHAR_UUID, _ts_pkt(0x01), response=False
             )
             await asyncio.sleep(0.05)
             for pkt in auth_seq:
-                await client.write_gatt_char(
-                    WRITE_CHAR_UUID, pkt, response=False
-                )
+                await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
                 await asyncio.sleep(0.08)
+
+            # Step 4: more 0x03 handshake polling
+            for _ in range(17):
+                await client.write_gatt_char(
+                    WRITE_CHAR_UUID, _ts_pkt(0x03), response=False
+                )
+                await asyncio.sleep(0.3)
+                if claim_accepted or auth_configured:
+                    break
+
+            # Step 5: CLAIM data
+            await report("Sending claim data...")
+            claim_seq = _build_claim(key)
+            for pkt in claim_seq:
+                await client.write_gatt_char(WRITE_CHAR_UUID, pkt, response=False)
+                await asyncio.sleep(0.05)
+
+            # Step 6: keepalive + wait for confirmation
+            keepalive = bytes.fromhex(
+                "0180030254010000000000000000000000000076"
+            )
+            await client.write_gatt_char(WRITE_CHAR_UUID, keepalive, response=False)
             await asyncio.sleep(5.0)
+
+            if not (claim_accepted or auth_configured or got_telemetry):
+                await client.write_gatt_char(
+                    WRITE_CHAR_UUID, keepalive, response=False
+                )
+                await asyncio.sleep(5.0)
+
+            # Step 7: final AUTH verification
+            if not auth_configured and not got_telemetry:
+                await client.write_gatt_char(
+                    WRITE_CHAR_UUID, _ts_pkt(0x01), response=False
+                )
+                await asyncio.sleep(0.05)
+                for pkt in auth_seq:
+                    await client.write_gatt_char(
+                        WRITE_CHAR_UUID, pkt, response=False
+                    )
+                    await asyncio.sleep(0.08)
+                await asyncio.sleep(5.0)
 
         try:
             await client.stop_notify(NOTIFY_CHAR_UUID)
@@ -277,7 +347,10 @@ async def _pairing_cycle(
             pass
 
     except Exception as exc:
-        _LOGGER.debug("BLE pairing connection error: %s", exc)
+        # WARNING, not DEBUG: this is the line that explains a refusal, and it was invisible.
+        _LOGGER.warning(
+            "BLE pairing aborted mid-cycle (%s): %s", type(exc).__name__, exc
+        )
         return PairingResult.CONNECTION_FAILED
     finally:
         try:
@@ -286,7 +359,19 @@ async def _pairing_cycle(
             pass
 
     if claim_accepted or auth_configured or got_telemetry:
+        _LOGGER.warning(
+            "BLE pairing accepted (%s)",
+            "claim_accepted" if claim_accepted
+            else "auth_configured" if auth_configured
+            else "telemetry",
+        )
         return PairingResult.SUCCESS
+    if refused:
+        _LOGGER.warning(
+            "BLE pairing refused by the station (03 80 01 01 01) - it does not hold "
+            "the pair we sent"
+        )
+        return PairingResult.REFUSED
     return PairingResult.TIMEOUT
 
 

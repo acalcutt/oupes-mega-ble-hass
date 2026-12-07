@@ -18,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id, SERIES_SETTINGS
+from .const import entity_uid, DOMAIN, series_from_product_id, SERIES_SETTINGS, unsupported_on_series
 from .coordinator import OUPESMegaCoordinator
 from .protocol import (
     OUTPUT_AC_BIT,
@@ -64,18 +64,31 @@ SWITCH_DESCRIPTIONS: tuple[OUPESSwitchDescription, ...] = (
 )
 
 # Per-series display names for bit1 (Car/DC output group).
+# Guardian: the case has ONE physical DC button that the BLE bit mirrors, and
+# it feeds the whole DC group (owner-verified 2026-10-15: enabling the bit put
+# 12.5 V on the cigarette socket, off-command decayed it to 0). Named after
+# what the user sees on the unit, not one port of the group.
 _DC_OUTPUT_NAMES: dict[str, str] = {
     "mega_1":   "Car Port",
     "mega":     "Car & 12V Output",
-    "guardian": "Car & 12V Output",
+    "guardian": "DC Output",
 }
 
-# Per-series display names + icons for bit2 (USB / Anderson / XT90 output group).
+# Per-series display names + icons for bit2 (USB / Anderson output group).
+# Guardian is deliberately ABSENT: tested on a Guardian 6000 V2 on 2026-10-15,
+# enable-writes for this bit are ignored by the station (two attempts, state
+# never left off, and the USB ports measured dead with a voltmeter while the
+# write was in flight). The V2's only software-switchable DC output is bit1
+# (cigarette/12V group), verified live: 12.5 V on the socket when enabled,
+# decaying to 0 after the off command. Publishing a switch the firmware
+# ignores teaches people the integration lies, so Guardian gets no bit2 switch.
 _USB_OUTPUT_NAMES: dict[str, tuple[str, str]] = {
     "mega_1":   ("USB Output",           "mdi:usb"),
     "mega":     ("Anderson & USB Output", "mdi:power-plug"),
-    "guardian": ("XT90 Output",           "mdi:ev-plug-chademo"),
 }
+
+# Series whose firmware ignores the USB-group bit entirely (no switch offered).
+_SERIES_WITHOUT_USB_SWITCH = {"guardian"}
 
 
 class OUPESMegaSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
@@ -99,7 +112,7 @@ class OUPESMegaSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
 
     # -- Availability ---------------------------------------------------------
@@ -153,9 +166,17 @@ class OUPESMegaSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
 
 @dataclass(frozen=True, kw_only=True)
 class OUPESSettingSwitchDescription(SwitchEntityDescription):
-    """Extends SwitchEntityDescription with the BLE DPID to write."""
+    """Extends SwitchEntityDescription with the BLE DPID to write.
+
+    ``on_value``/``off_value`` exist because not every setting is a 0/1 boolean:
+    Output Port Memory (dpid 27) is a bitmask where the app writes 3 for on
+    (AC + DC memory) and 0 for off. Writing 1 there would silently drop the DC
+    bit, so the value written has to come from the description.
+    """
 
     dpid: int = 0
+    on_value: int = 1
+    off_value: int = 0
 
 
 SETTING_SWITCH_DESCRIPTIONS: tuple[OUPESSettingSwitchDescription, ...] = (
@@ -189,6 +210,21 @@ SETTING_SWITCH_DESCRIPTIONS: tuple[OUPESSettingSwitchDescription, ...] = (
         name="Fast Charge",
         icon="mdi:lightning-bolt",
     ),
+    OUPESSettingSwitchDescription(
+        key="night_mode",
+        dpid=64,
+        name="Night Mode",
+        icon="mdi:weather-night",
+    ),
+    OUPESSettingSwitchDescription(
+        key="output_port_memory",
+        dpid=27,
+        name="Output Port Memory",
+        icon="mdi:content-save-cog-outline",
+        # bitmask, not a boolean: 3 = AC + DC memory, 0 = neither
+        on_value=3,
+        off_value=0,
+    ),
 )
 
 
@@ -206,7 +242,7 @@ class OUPESSettingSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
         self._optimistic_state: bool | None = None
 
@@ -233,7 +269,9 @@ class OUPESSettingSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
         self._optimistic_state = True
         self.async_write_ha_state()
         self.coordinator.queue_command(
-            build_setting_command(self.entity_description.dpid, 1)
+            build_setting_command(
+                self.entity_description.dpid, self.entity_description.on_value
+            )
         )
         self.hass.async_create_task(self.coordinator.async_request_refresh())
 
@@ -242,7 +280,9 @@ class OUPESSettingSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
         self._optimistic_state = False
         self.async_write_ha_state()
         self.coordinator.queue_command(
-            build_setting_command(self.entity_description.dpid, 0)
+            build_setting_command(
+                self.entity_description.dpid, self.entity_description.off_value
+            )
         )
         self.hass.async_create_task(self.coordinator.async_request_refresh())
 
@@ -283,10 +323,13 @@ async def async_setup_entry(
             return replace(desc, name=name, icon=icon)
         return desc
 
-    # Output switches are always available on all models.
+    # Output switches: AC and the 12V/car group on every model; the USB-group
+    # switch only where the firmware actually honours it (see _USB_OUTPUT_NAMES).
     entities: list[SwitchEntity] = [
         OUPESMegaSwitch(coordinator, _resolve(desc), entry)
         for desc in SWITCH_DESCRIPTIONS
+        if not (desc.key == "usb_output_switch" and series in _SERIES_WITHOUT_USB_SWITCH)
+        and not unsupported_on_series(series, desc.key)
     ]
 
     # Setting switches are filtered by the device's model series.

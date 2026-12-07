@@ -9,11 +9,12 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id
+from .const import entity_uid, DOMAIN, series_from_product_id, unsupported_on_series
 from .coordinator import OUPESMegaCoordinator
 from .sensor import _device_info
 
@@ -86,7 +87,7 @@ class OUPESMegaBinarySensor(
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
 
     @property
@@ -112,6 +113,42 @@ class OUPESMegaBinarySensor(
         return bool(raw & mask) if mask else bool(raw)
 
 
+class OUPESFirmwareUpdateAvailable(BinarySensorEntity):
+
+    """True when the OUPES account offers firmware the station is not running - read-only.
+
+    The comparison is deliberately "differs", not "newer": the manifest's per-target versions
+    (0.0.3, 0.5.2) do not share a numbering scheme with the station's own firmware_version
+    (1.2.0), so ordering them would be invented meaning. Absent until the cloud mirror has
+    synced, and never populated unless `remember_cloud_login` is on.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:package-up"
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: OUPESMegaCoordinator, entry: ConfigEntry) -> None:
+        self.coordinator = coordinator
+        self._attr_unique_id = entity_uid(entry, "firmware_update_available")
+        self._attr_name = "Firmware Update Available"
+        self._attr_device_info = _device_info(coordinator)
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.coordinator.cloud_update_available
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        targets = self.coordinator.cloud_firmware_targets
+        return {
+            "installed": self.coordinator.cloud_firmware_version,
+            "targets": [{"target": t.get("target"), "version": t.get("version"),
+                         "size": t.get("size")} for t in targets],
+            "note": "Read-only check. Updating is a JieLi OTA over BLE and is not done here.",
+        }
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -129,7 +166,27 @@ async def async_setup_entry(
             return replace(desc, name=name, icon=icon)
         return desc
 
-    async_add_entities(
-        OUPESMegaBinarySensor(coordinator, _resolve(desc), entry)
-        for desc in BINARY_SENSOR_DESCRIPTIONS
-    )
+    # Same rule as the sensors: a bitfield the station never sends produces no entity at all, rather
+    # than one that reads `unknown` for ever.
+    pending = {}
+    for desc in BINARY_SENSOR_DESCRIPTIONS:
+        if unsupported_on_series(series, desc.key):
+            continue
+        pending.setdefault(desc.attr, []).append(desc)
+
+    def _add_seen_attrs() -> None:
+        data = coordinator.data or {}
+        attrs = data.get("attrs") or {}
+        ready = [a for a in pending if attrs.get(a) is not None]
+        if not ready:
+            return
+        batch = []
+        for attr in ready:
+            for desc in pending.pop(attr):
+                batch.append(OUPESMegaBinarySensor(coordinator, _resolve(desc), entry))
+        if batch:
+            async_add_entities(batch)
+
+    _add_seen_attrs()
+    entry.async_on_unload(coordinator.async_add_listener(_add_seen_attrs))
+    async_add_entities([OUPESFirmwareUpdateAvailable(coordinator, entry)])

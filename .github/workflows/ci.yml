@@ -2,8 +2,6 @@ name: tests
 
 on:
   push:
-    branches:
-      - main
   pull_request:
   workflow_dispatch:
 
@@ -17,6 +15,11 @@ jobs:
         python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # tags are NOT fetched by default in actions/checkout@v4;
+          # test_release_pipeline_guards compares CHANGELOG entries to
+          # `git tag` and CI must see the same tag list the dev box sees.
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -40,6 +43,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # tags are NOT fetched by default in actions/checkout@v4;
+          # test_release_pipeline_guards compares CHANGELOG entries to
+          # `git tag` and CI must see the same tag list the dev box sees.
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -51,16 +59,16 @@ jobs:
           import json, pathlib, sys
 
           manifest = json.loads(
-              pathlib.Path("custom_components/oupes_mega_ble/manifest.json").read_text(encoding="utf-8")
+              pathlib.Path("custom_components/oupes_mega_ble/manifest.json").read_text()
           )
           hacs = json.loads(pathlib.Path("hacs.json").read_text())
           strings = json.loads(
-              pathlib.Path("custom_components/oupes_mega_ble/strings.json").read_text(encoding="utf-8")
+              pathlib.Path("custom_components/oupes_mega_ble/strings.json").read_text()
           )
           translations = json.loads(
               pathlib.Path(
                   "custom_components/oupes_mega_ble/translations/en.json"
-              ).read_text(encoding="utf-8")
+              ).read_text()
           )
 
           problems = []
@@ -88,7 +96,7 @@ jobs:
           python - <<'PY'
           import json, pathlib, sys
           m = json.loads(
-              pathlib.Path("custom_components/oupes_mega_ble/manifest.json").read_text(encoding="utf-8")
+              pathlib.Path("custom_components/oupes_mega_ble/manifest.json").read_text()
           )
           names = {e.get("local_name") for e in m.get("bluetooth", [])}
           missing = {"TT", "WP"} - names
