@@ -1,3 +1,12 @@
+## 2.0.21 - 2026-12-07
+
+* This release comes from `acalcutt/oupes-mega-ble-hass`, where bandit8623's fork was merged with its
+  history and authorship intact (#16); releases continue here. Installed from the fork? Add this
+  repository instead - same integration domain, so it replaces the fork's copy in place.
+* The report-a-problem button, the manifest's documentation and issue links, the issue templates and
+  SECURITY.md point at this repository. Code owners: @bandit8623, @acalcutt and @HeedfulCrayon.
+  No behaviour change.
+
 ## 2.0.20 - 2026-12-07
 
 * The LAN session keeps the session and publishes **nothing**. It exists so the station streams

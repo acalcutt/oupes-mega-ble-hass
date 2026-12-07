@@ -64,7 +64,7 @@ not have to poke the API yourself. What that does and does not do:
 
 ## Reporting a vulnerability
 
-Use [GitHub private security advisories](https://github.com/bandit8623/oupes-mega-ble-hass/security/advisories/new)
+Use [GitHub private security advisories](https://github.com/acalcutt/oupes-mega-ble-hass/security/advisories/new)
 rather than a public issue. This is a hobby fork maintained by one person on their
 own hardware; there is no embargo process, but you will get an honest answer about
 whether something is fixable here or has to come from OUPES.

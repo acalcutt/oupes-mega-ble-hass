@@ -9,32 +9,20 @@ Two transports: **Bluetooth (BLE)**, and **LAN (TCP port 5555)** where the unit
 answers on your network. This build is maintained and tested against the
 **Guardian 6000 V2**.
 
-> **About this repository.** This is a maintained fork of
-> [`acalcutt/oupes-mega-ble-hass`](https://github.com/acalcutt/oupes-mega-ble-hass)
-> (MIT, © Andrew Calcutt), which carries the original license and copyright
-> unchanged. It is labelled for and maintained against the
-> **Guardian 6000 V2** (`D5 V2`, BLE name `WP`, product ID `95haDY`) — the model
-> it is tested on — and ships that support in tagged releases rather than from a
-> floating branch. Mega, Exodus and LP stations keep working as upstream has them
-> (same integration domain, `custom_components/oupes_mega_ble`, so this is a
-> drop-in replacement rather than a second integration), but they are not the
-> model this fork is verified against.
+> **About this repository.** This is the home of the integration, and the one to install from.
+> From v1.3.0 to v2.0.20 it was developed by [@bandit8623](https://github.com/bandit8623) in
+> their fork, [`bandit8623/oupes-mega-ble-hass`](https://github.com/bandit8623/oupes-mega-ble-hass);
+> that work was merged back here in December 2026 with its history and authorship intact
+> ([#16](https://github.com/acalcutt/oupes-mega-ble-hass/issues/16)), and releases come from this
+> repository from v2.0.21 on. If you installed from the fork, add this repository instead: same
+> integration domain (`custom_components/oupes_mega_ble`), so it replaces the fork's copy in place.
 >
-> See [Provenance and changelog](#provenance-and-changelog) for exactly what
-> differs, and
-> [`pull/13`](https://github.com/acalcutt/oupes-mega-ble-hass/pull/13) for the
-> upstream pull request; if that merges, this fork becomes redundant and the
-> upstream repo should be preferred.
->
-> As of v1.4.22 (2026-11-01) the upstream repository sits at version 1.2.0
-> (last commit 2026-08-25) on a history with no common ancestor with this
-> fork; a full branch-by-branch audit found nothing upstream carries that
-> this fork lacks - this build supersedes it entirely, and there is nothing
-> to merge back or forward.  Upstream's `wifi-proxy` branch hosts a separate
-> LAN/WiFi *transport* plugin (`oupes_mega_wifi_proxy`: TCP proxy, SiBo
-> status server, `ble_confignet` provisioning) - a known alternative for
-> Mega/Exodus owners who cannot use BLE, not a candidate for merging here,
-> and unusable on Guardian `WP` firmware anyway - see the WiFi note below.
+> It is maintained and tested against the **Guardian 6000 V2** (`D5 V2`, BLE name `WP`, product
+> ID `95haDY`). Mega, Exodus and LP stations keep working, but they are not the model it is
+> verified against. The `wifi-proxy` branch hosts a separate LAN/WiFi *transport* plugin
+> (`oupes_mega_wifi_proxy`: TCP proxy, SiBo status server, `ble_confignet` provisioning) - an
+> alternative for Mega/Exodus owners who cannot use BLE, unusable on Guardian `WP` firmware -
+> see the WiFi note below.
 
 > **WiFi does not work on Guardian / D5 V2 / D5 6000 Plus stations.** A separate
 > [WiFi integration](https://github.com/acalcutt/oupes-mega-wifi-hass) exists - a store
@@ -55,11 +43,10 @@ answers on your network. This build is maintained and tested against the
 
 ## Provenance and changelog
 
-**Derived from** [`acalcutt/oupes-mega-ble-hass`](https://github.com/acalcutt/oupes-mega-ble-hass)
-(MIT). The BLE protocol reverse engineering this build stands on is the upstream
-authors' work — `@acalcutt` and `@HeedfulCrayon` are both listed as code owners
-upstream for that reason. Anything in the protocol documentation that pre-dates
-v1.3.0 is theirs; the differences below are ours.
+**Authors.** The original BLE protocol reverse engineering is by `@acalcutt` and
+`@HeedfulCrayon`; anything in the protocol documentation that pre-dates v1.3.0 is theirs.
+v1.3.0 to v2.0.20, including the differences below, are by `@bandit8623`, developed in
+their fork and merged here. All three are code owners.
 
 Maintainers: releases are cut by the checklist in
 [`docs/RELEASING.md`](docs/RELEASING.md) - pushing a `v*` tag auto-creates the
@@ -151,7 +138,7 @@ integration:
 
 1. **Settings → Marketplace**.
 2. Click **Add from link** (top right).
-3. Paste `https://github.com/bandit8623/oupes-mega-ble-hass` and confirm.
+3. Paste `https://github.com/acalcutt/oupes-mega-ble-hass` and confirm.
 4. The repository appears in **Browse**; open it and install
    **OUPES Guardian 6000 V2 BLE**.
 5. **Restart Home Assistant** — Marketplace only swaps the files on disk, exactly as HACS

@@ -92,7 +92,7 @@ def test_repeat_reports_are_pointed_at_existing_issues():
     from custom_components.oupes_mega_ble import button as B
 
     url = B._search_url("aa:bb:cc:dd:11:22")
-    assert url.startswith("https://github.com/bandit8623/oupes-mega-ble-hass/issues?q=")
+    assert url.startswith("https://github.com/acalcutt/oupes-mega-ble-hass/issues?q=")
     assert "is%3Aissue" in url and "11%3A22" in url
 
 

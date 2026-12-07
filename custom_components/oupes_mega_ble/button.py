@@ -37,8 +37,8 @@ from .const import (
 from .coordinator import OUPESMegaCoordinator
 from .sensor import _device_info
 
-ISSUE_URL = "https://github.com/bandit8623/oupes-mega-ble-hass/issues/new"
-REPO = "bandit8623/oupes-mega-ble-hass"
+ISSUE_URL = "https://github.com/acalcutt/oupes-mega-ble-hass/issues/new"
+REPO = "acalcutt/oupes-mega-ble-hass"
 
 
 def _mac_hint(address: str) -> str:

@@ -8,7 +8,7 @@ body:
         Setup on the Guardian / D5 V2 family derives the Bluetooth binding key as
         `md5(user ID)` truncated to ten characters. That rule came from **one
         Guardian 6000 V2** - see
-        [the guide, section 12](../../blob/release/docs/GUARDIAN-WP-BLE.md#12-how-much-of-this-is-actually-known).
+        [the guide, section 12](../../blob/main/docs/GUARDIAN-WP-BLE.md#12-how-much-of-this-is-actually-known).
 
         A report here is one cell in a table nobody else can fill in. "It worked first
         time" is as useful as "it refused". Please do not post your user ID,
