@@ -140,7 +140,7 @@ integration:
 2. Click **Add from link** (top right).
 3. Paste `https://github.com/acalcutt/oupes-mega-ble-hass` and confirm.
 4. The repository appears in **Browse**; open it and install
-   **OUPES Guardian 6000 V2 BLE**.
+   **OUPES Power Station BLE**.
 5. **Restart Home Assistant** — Marketplace only swaps the files on disk, exactly as HACS
    did. The "Restart required" notice appears in **Settings** until you do.
 
