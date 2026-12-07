@@ -21,17 +21,24 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, series_from_product_id, SERIES_SETTINGS
+from .const import entity_uid, DOMAIN, series_from_product_id, SERIES_SETTINGS
 from .coordinator import OUPESMegaCoordinator
-from .protocol import build_setting_command
+from .protocol import build_setting_command, sane_percent_limit
 from .sensor import _device_info
 
 
 @dataclass(frozen=True, kw_only=True)
 class OUPESNumberDescription(NumberEntityDescription):
-    """Extends NumberEntityDescription with the BLE DPID to write."""
+    """Extends NumberEntityDescription with the BLE DPID to write.
+
+    ``note`` is surfaced as an entity attribute, because Home Assistant has no
+    per-entity help field and some settings have a hardware precondition the UI
+    would otherwise never mention (e.g. AC Charging Power needs the unit's rear
+    switch in Adjust).
+    """
 
     dpid: int = 0
+    note: str | None = None
 
 
 # -- Setting entity descriptions ----------------------------------------------
@@ -139,6 +146,91 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
         native_max_value=100,
         native_step=5,
     ),
+    # -- Energy Backup reserve (%) ------------------------------------------
+    OUPESNumberDescription(
+        key="energy_backup_reserve",
+        dpid=60,
+        name="Battery Limit - Backup Reserve",
+        icon="mdi:battery-lock-open",
+        native_unit_of_measurement="%",
+        mode=NumberMode.BOX,
+        native_min_value=15,
+        native_max_value=100,
+        native_step=5,
+    ),
+    # -- Energy Management limits (%) ---------------------------------------
+    OUPESNumberDescription(
+        key="lower_discharge_limit",
+        dpid=66,
+        name="Battery Limit - Discharge (Lower)",
+        icon="mdi:battery-arrow-down-outline",
+        native_unit_of_measurement="%",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=100,
+        native_step=1,
+    ),
+    OUPESNumberDescription(
+        key="upper_charge_limit",
+        dpid=67,
+        name="Battery Limit - Charge (Upper)",
+        icon="mdi:battery-arrow-up-outline",
+        native_unit_of_measurement="%",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=100,
+        native_step=1,
+    ),
+    # -- AC charging power (W) ----------------------------------------------
+    # Register 106, 113 mirrors it. 2026-11-28: app showed 900 W and 106 read 900, so it is
+    # watts 1:1 (yesterday's "1800 in app / 900 in register" reading was taken while the
+    # station was still on Fast charge, i.e. two different screens). Only writable when the
+    # rear physical switch is in Adjust mode; the station ignores or rejects otherwise, which
+    # is a hardware interlock, not something this entity can bypass.
+    OUPESNumberDescription(
+        key="ac_charge_power",
+        dpid=106,
+        name="AC Charging Power",
+        icon="mdi:lightning-bolt-outline",
+        native_unit_of_measurement="W",
+        mode=NumberMode.BOX,
+        # The register holds watts, and the app's slider covers 200-1800 W on a 120 V feed.
+        # On 240 V the same input accepts twice the power (3600 W at the top of the scale),
+        # so the entity allows up to 3600 and lets the station enforce what the feed can do -
+        # a hard 1800 here would silently make the setting unusable for 240 V owners.
+        native_min_value=200,
+        native_max_value=3600,
+        native_step=100,
+        note=(
+            "Writable only with the unit's rear physical switch in the Adjust position. On "
+            "Maximum / Fast the station ignores the write and the value reverts on the next "
+            "telemetry frame. The app's own slider is 200-1800 W on a 120 V feed and up to "
+            "3600 W on 240 V."
+        ),
+    ),
+    # -- ECO auto-off delays (seconds) --------------------------------------
+    OUPESNumberDescription(
+        key="ac_eco_time",
+        dpid=114,
+        name="AC ECO Auto-Off Delay",
+        icon="mdi:timer-leaf-outline",
+        native_unit_of_measurement="s",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=3600,
+        native_step=30,
+    ),
+    OUPESNumberDescription(
+        key="dc_eco_time",
+        dpid=115,
+        name="DC ECO Auto-Off Delay",
+        icon="mdi:timer-leaf-outline",
+        native_unit_of_measurement="s",
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=3600,
+        native_step=30,
+    ),
 )
 
 
@@ -160,9 +252,11 @@ class OUPESMegaNumber(CoordinatorEntity[OUPESMegaCoordinator], NumberEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
         self._optimistic_value: float | None = None
+        if description.note:
+            self._attr_extra_state_attributes = {"note": description.note}
 
     @property
     def available(self) -> bool:
@@ -178,7 +272,13 @@ class OUPESMegaNumber(CoordinatorEntity[OUPESMegaCoordinator], NumberEntity):
         if self.coordinator.data is None:
             return None
         dpid = self.entity_description.dpid
-        return self.coordinator.data["attrs"].get(dpid)
+        raw = self.coordinator.data["attrs"].get(dpid)
+        if self.entity_description.native_unit_of_measurement == "%":
+            # A byte-swapped limit (167772160 for 10) used to reach the automation that compares
+            # SoC against it, where it always read "charge now, any tariff" - see
+            # sane_percent_limit's docstring.
+            return sane_percent_limit(raw)
+        return raw
 
     async def async_set_native_value(self, value: float) -> None:
         """Send a Cmd3 BLE write to change this setting."""

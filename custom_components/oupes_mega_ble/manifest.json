@@ -1,17 +1,27 @@
 {
   "domain": "oupes_mega_ble",
-  "name": "OUPES Power Station BLE",
+  "name": "OUPES Battery Systems",
   "bluetooth": [
-    {"local_name": "TT"},
-    {"local_name": "WP"}
+    {
+      "local_name": "TT"
+    },
+    {
+      "local_name": "WP"
+    }
   ],
-  "codeowners": ["@acalcutt", "@HeedfulCrayon"],
+  "codeowners": [
+    "@bandit8623",
+    "@acalcutt",
+    "@HeedfulCrayon"
+  ],
   "config_flow": true,
-  "dependencies": ["bluetooth"],
+  "dependencies": [
+    "bluetooth"
+  ],
   "documentation": "https://github.com/acalcutt/oupes-mega-ble-hass/blob/main/custom_components/oupes_mega_ble/README.md",
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/acalcutt/oupes-mega-ble-hass/issues",
   "requirements": [],
-  "version": "1.2.0"
+  "version": "2.0.21"
 }
