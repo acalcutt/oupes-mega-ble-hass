@@ -242,7 +242,14 @@ async def async_get_config_entry_diagnostics(
                            getattr(coordinator, "_ble_attrs_seen", set()) or [])},
         # Read-only LAN session keeper state (issue #18): whether it is on, whether it holds a
         # session, and what it has read. No payloads, nothing that identifies the owner.
-        "lan_session": {**lan, "dpids": sorted(lan.get("dpids") or [])},
+        "lan_session": {
+            **{k: v for k, v in lan.items() if k != "dpids"},
+            "dpids": sorted(lan.get("dpids") or []),
+            # Battery Charge as this channel reads it, when it says anything. The two channels
+            # disagree (100 % combined vs 32 % internal pack) and only a report can say which the
+            # station means; numbers only.
+            "dpid3": lan.get("dpid3"),
+        },
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),
             "user_id": REDACTED if raw_uid else "",

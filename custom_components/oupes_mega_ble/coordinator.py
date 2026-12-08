@@ -1408,18 +1408,45 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             name=f"oupes_lan_session_{self.address}",
         )
 
+    def _apply_lan_attrs(self, attrs: dict[int, int | float]) -> None:
+        """Publish LAN values only for dpids Bluetooth has never produced (2026-12-08, issue #18)."""
+        gap = {a: v for a, v in attrs.items() if a not in self._ble_attrs_seen}
+        # A small, fixed sample so a report can compare the two channels where they disagree.
+        # Numbers only, and only for attributes either channel is expected to carry.
+        if 3 in attrs:
+            self.lan_session_stats["dpid3"] = attrs[3]
+        if not gap:
+            return
+        live = dict(self._live_data or {"attrs": {}, "ext_batteries": {}})
+        merged = dict(live.get("attrs") or {})
+        for attr, value in gap.items():
+            if attr == 101:
+                continue
+            merged[attr] = value
+        live["attrs"] = merged
+        live["ext_batteries"] = live.get("ext_batteries") or {}
+        self._live_data = live
+        try:
+            self.async_set_updated_data(live)
+        except RuntimeError:
+            return
+
     async def _run_lan_session(self, host: str, port: int) -> None:
-        """Hold the network session. Deliberately publishes nothing (2026-12-07, issue #18).
+        """Hold the network session, and fill the gaps Bluetooth leaves (issue #18).
 
         The station only streams readable Bluetooth telemetry while something holds a network
-        session, so this exists to hold one. It used to merge what it read into the snapshot as
-        well, and that caused the reporter's Battery Charge to flip between 100 % (Bluetooth) and
-        32 % (this channel) - the two genuinely disagree, and a second source of truth for the same
-        entity is a bug whichever one is right. Since 2.0.14 decodes the 0x02-tagged frames,
-        everything the LAN channel could add already arrives over Bluetooth.
+        session, so this exists to hold one.
 
-        What it still does: connects, subscribes, asks for attributes so the station keeps the
-        session alive, and records counters for diagnostics. Read-only.
+        It publishes a value **only** for a dpid Bluetooth has never produced in this session. That
+        rule exists because the two channels genuinely disagree on Battery Charge (100 % combined vs
+        32 % internal pack), and a second source of truth for an entity that already works is a bug.
+        But it turns out the LAN channel carries attributes Bluetooth does not: measured on the
+        reporter's 2.1.5-beta1 diagnostics, `lan_session.dpids` contained 53/54/78/79/80 (the whole
+        expansion pack), 7/8 (USB-A/USB-C watts) and 30 (runtime), none of which appeared on
+        Bluetooth. Those sensors had never worked for him - the data was arriving and being thrown
+        away.
+
+        Read-only: it subscribes, asks for attributes, and merges what Bluetooth is missing.
         """
         stats = self.lan_session_stats
         try:
@@ -1438,8 +1465,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 stats["connected"] = True
                 stats["messages"] += 1
                 stats["attributes"] = len(attrs)
-                if attrs:
-                    stats["dpids"].update(attrs)
+                if not attrs:
+                    continue
+                stats["dpids"].update(attrs)
+                self._apply_lan_attrs(attrs)
         except OupesTcpAuthError as exc:
             stats["last_error"] = f"station rejected the subscription: {exc}"
             _LOGGER.warning(
