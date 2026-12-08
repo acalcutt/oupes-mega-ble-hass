@@ -65,16 +65,15 @@ def make_entry(key, disabled_by=None):
     )
 
 
-def fake_coordinator(polls=1000, minutes=180, seen=(), stale_minutes=0):
+def fake_coordinator(polls=1000, minutes=180, seen=(99,), stale_minutes=0):
     now = datetime.datetime.now()
     return types.SimpleNamespace(
         polls_seen=polls,
         started_at=now - datetime.timedelta(minutes=minutes),
         last_successful_poll=now - datetime.timedelta(minutes=stale_minutes),
+        # 99 is outside FAKE_MAP: the decoder is producing values, none of them for the rows tested.
+        # An empty set means nothing decoded yet, and nothing is judged then (issue #18).
         seen_attrs=set(seen),
-        # Retiring only happens when the decoder is actually producing values (2026-12-07):
-        # "parsed nothing" is evidence about the decoder, not about the firmware.
-        live_values_applied=10,
     )
 
 
@@ -159,10 +158,9 @@ def test_a_retired_field_that_starts_reporting_is_re_enabled():
 
 
 def test_retirement_is_skipped_when_the_decoder_applied_nothing():
-    """Zero applied values says the decoder is silent, not the station - the exact misjudgement
-    that disabled the reporter's sensors on 2.0.20."""
+    """No attribute seen at all says the decoder is silent, not the station. Gated on seen_attrs
+    rather than a counter, because note_seen_attributes is the one place every transport feeds."""
     coordinator = fake_coordinator(polls=1000, minutes=180, seen=())
-    coordinator.live_values_applied = 0
     entries = [make_entry("dc_12v_output")]
     retired, registry = run(entries, coordinator)
     assert retired == 0

@@ -17,8 +17,8 @@ Safety rules, deliberately conservative:
     decoder dropped those frames disabled the sensors permanently - and the registry keeps that state
     across updates and reinstalls, which meant the reporter re-enabled the same seven entities after
     every update. A retirement that is wrong should heal, not nag.
-  * nothing is retired while the session has applied no values at all: that says the decoder is
-    silent, not the station, and judging the station on it is exactly the mistake above
+  * nothing is judged before any attribute has been seen: that says the decoder is silent, not the
+    station
   * every retirement is logged by name
 """
 from __future__ import annotations
@@ -74,9 +74,8 @@ def async_retire_silent_entities(
     hass: HomeAssistant, entry: ConfigEntry, coordinator
 ) -> int:
     """Disable our own entities whose attribute has never been seen. Returns how many."""
-    # A session that parsed nothing is evidence about the decoder, not about the firmware.
-    # Judge only when values are actually landing (2026-12-07, issue #18).
-    if getattr(coordinator, "live_values_applied", 0) <= 0:
+    # Nothing decoded yet is evidence about the decoder, not the firmware (issue #18).
+    if not coordinator.seen_attrs:
         return 0
     if coordinator.polls_seen < AUTO_RETIRE_AFTER_POLLS:
         return 0
