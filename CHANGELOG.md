@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.2 - 2026-12-08
+
 * **The LAN session fills the attributes Bluetooth never sends.** Measured on the reporter's
   `2.1.5-beta1` diagnostics: `lan_session.dpids` contained `53/54/78/79/80` (the whole expansion pack),
   `7/8` (USB-A/USB-C watts) and `30` (runtime), none of which ever appeared on Bluetooth. Those sensors
@@ -11,9 +15,6 @@
   channels disagree on Battery Charge: 100 % combined versus 32 % internal pack).
 * Diagnostics gain `lan_session.dpid3`, Battery Charge as the LAN channel reads it, so the 32 %/100 %
   question can be settled from a report.
-
-
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.1 - 2026-12-08
 
