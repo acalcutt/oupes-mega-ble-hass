@@ -68,11 +68,8 @@ def _numeric(version: str) -> tuple[int, ...]:
     A pre-release (``2.1.5-beta1``) is a real release that testers install, and it must not break
     the guard that compares the tree with the tag list (2026-12-07).
     """
-    parts = []
-    for chunk in version.split("."):
-        digits = "".join(c for c in chunk if c.isdigit())
-        parts.append(int(digits) if digits else 0)
-    return tuple(parts)
+    m = re.match(r"(\d+)\.(\d+)\.(\d+)", version)   # "2.1.5-beta1" -> (2, 1, 5), not (2, 1, 51)
+    return tuple(int(p) for p in m.groups()) if m else (0, 0, 0)
 
 
 def test_changelog_and_tags_agree():
