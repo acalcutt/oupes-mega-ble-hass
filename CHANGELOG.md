@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.1 - 2026-12-08
+
 * **Retired entities come back on their own.** The pass that hides entities for fields a station never
   sends was one-way: once an attribute had not appeared within 20 polls it was disabled for good, and
   the registry keeps that across updates and reinstalls. On issue #18 that verdict was reached while
@@ -18,7 +22,6 @@
   what says whether those replies carry the pack.
 * If you tested 2.1.5-beta1 over Bluetooth: its retire pass never ran there, so retired entities did not
   come back. Fixed.
-* _...Add new stuff here..._
 
 ## 2.1.4 - 2026-12-07
 
