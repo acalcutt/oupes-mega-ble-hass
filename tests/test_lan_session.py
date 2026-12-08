@@ -127,3 +127,19 @@ def test_lan_values_never_reach_the_entities():
     body = body[:body.index("except OupesTcpAuthError")]
     for forbidden in ("async_set_updated_data", "_live_data", "note_seen_attributes"):
         assert forbidden not in body, forbidden
+
+
+def test_lan_fills_only_what_bluetooth_never_produced():
+    """Measured on the reporter's 2.1.5-beta1 diagnostics (2026-12-08): lan_session.dpids held
+    53/54/78/79/80 (the expansion pack), 7/8 (USB-A/USB-C watts) and 30 (runtime), none of which
+    Bluetooth ever produced. Those sensors had never worked - the data was arriving and discarded.
+
+    The rule stays narrow on purpose: anything Bluetooth has produced is off-limits, because the two
+    channels genuinely disagree on Battery Charge (100 % combined vs 32 % internal pack).
+    """
+    body = COORD[COORD.index("def _apply_lan_attrs"):COORD.index("async def _run_lan_session")]
+    assert "if a not in self._ble_attrs_seen" in body
+    assert "merged[attr] = value" in body
+    assert "if attr == 101:" in body, "the pack slot marker is not a reading"
+    # the loop must call it, or nothing fills the gap
+    assert "self._apply_lan_attrs(attrs)" in COORD
