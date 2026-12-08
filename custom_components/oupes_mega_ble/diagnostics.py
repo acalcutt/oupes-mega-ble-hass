@@ -237,10 +237,12 @@ async def async_get_config_entry_diagnostics(
                 for slot, v in sorted((ext or {}).items(), key=lambda kv: str(kv[0]))
             },
         },
-        "connection": stats,
+        "connection": {**stats,
+                       "dpids_from_bluetooth": sorted(
+                           getattr(coordinator, "_ble_attrs_seen", set()) or [])},
         # Read-only LAN session keeper state (issue #18): whether it is on, whether it holds a
         # session, and what it has read. No payloads, nothing that identifies the owner.
-        "lan_session": lan,
+        "lan_session": {**lan, "dpids": sorted(lan.get("dpids") or [])},
         "pairing": {
             "identity_source": entry.options.get(CONF_IDENTITY_SOURCE),
             "user_id": REDACTED if raw_uid else "",

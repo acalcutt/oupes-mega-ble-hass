@@ -61,4 +61,15 @@ def test_summary_keys_are_stable():
 
 def test_summary_is_first_in_the_document():
     """It exists to stop the reader scrolling; that only works if it comes first."""
-    assert SRC.index('"summary": summary,') < SRC.index('"connection": stats,')
+    assert SRC.index('"summary": summary,') < SRC.index('"connection": {')
+
+
+def test_dpids_are_listed_per_channel_without_values():
+    """Issue #18: the expansion pack barely appears on Bluetooth, and 'do the LAN replies carry it
+    while we publish nothing from that channel?' cannot be answered from a report unless each
+    channel names the dpids it produced. Numbers only - this file gets attached to public issues."""
+    assert '"dpids_from_bluetooth"' in SRC
+    assert '"dpids": sorted(lan.get("dpids") or [])' in SRC
+    coord = (pathlib.Path(__file__).resolve().parents[1] / "custom_components"
+             / "oupes_mega_ble" / "coordinator.py").read_text(encoding="utf-8")
+    assert 'stats["dpids"].update(attrs)' in coord
