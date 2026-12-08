@@ -43,6 +43,7 @@ spec = importlib.util.spec_from_file_location("oupes_pkg.retire", ROOT / "retire
 retire = importlib.util.module_from_spec(spec)
 sys.modules["oupes_pkg.retire"] = retire
 spec.loader.exec_module(retire)
+_REAL_ATTR_BACKED_KEYS = retire._attr_backed_keys   # run() swaps in FAKE_MAP
 
 
 class FakeEntry:
@@ -65,7 +66,7 @@ def make_entry(key, disabled_by=None):
     )
 
 
-def fake_coordinator(polls=1000, minutes=180, seen=(99,), stale_minutes=0):
+def fake_coordinator(polls=1000, minutes=180, seen=(99,), stale_minutes=0, product_id=None):
     now = datetime.datetime.now()
     return types.SimpleNamespace(
         polls_seen=polls,
@@ -74,6 +75,7 @@ def fake_coordinator(polls=1000, minutes=180, seen=(99,), stale_minutes=0):
         # 99 is outside FAKE_MAP: the decoder is producing values, none of them for the rows tested.
         # An empty set means nothing decoded yet, and nothing is judged then (issue #18).
         seen_attrs=set(seen),
+        product_id=product_id,
     )
 
 
@@ -165,3 +167,50 @@ def test_retirement_is_skipped_when_the_decoder_applied_nothing():
     retired, registry = run(entries, coordinator)
     assert retired == 0
     assert registry.entries[0].disabled_by is None
+
+
+def test_healing_does_not_wait_for_the_judging_gates():
+    """Each restart is a new session; gating the heal on 20 polls and an hour of uptime would hide a
+    wrongly retired row for that hour after every restart."""
+    coordinator = fake_coordinator(polls=1, minutes=1, seen=(12,))
+    entries = [make_entry("dc_12v_output", disabled_by="integration")]
+    restored, registry = run(entries, coordinator)
+    assert restored == 1
+    assert registry.updated == [("sensor.dc_12v_output", {"disabled_by": None})]
+
+
+def test_healing_rescans_only_when_a_new_attribute_appears():
+    """The pass runs on every coordinator update (about once a second when continuous)."""
+    coordinator = fake_coordinator(polls=1, minutes=1, seen=(99,))
+    entries = [make_entry("dc_12v_output", disabled_by="integration")]
+    run(entries, coordinator)
+    coordinator.seen_attrs.add(12)
+    _, registry = run(entries, coordinator)
+    assert registry.updated == [("sensor.dc_12v_output", {"disabled_by": None})]
+    _, registry = run(entries, coordinator)      # same set as last time: no registry walk
+    assert registry.updated == []
+
+
+def test_healing_leaves_rows_the_series_hides_on_purpose():
+    """_async_hide_retired_entities disables UPS_UNSUPPORTED_KEYS at every setup. Re-enabling one
+    reloads the entry, setup hides it again, and the two would loop."""
+    coordinator = fake_coordinator(polls=1, minutes=1, seen=(12,), product_id="uAsyax")  # UPS 1200
+    entries = [make_entry("dc_12v_output", disabled_by="integration")]
+    restored, registry = run(entries, coordinator)
+    assert restored == 0
+    assert registry.updated == []
+
+
+def test_default_off_descriptions_are_not_candidates(monkeypatch):
+    """HA writes disabled_by=integration for entity_registry_enabled_default=False rows, so healing
+    them would switch on what ships off; and someone who enabled one did so by hand."""
+    on = types.SimpleNamespace(key="on_row", attr=5)
+    off = types.SimpleNamespace(key="off_row", attr=6, entity_registry_enabled_default=False)
+    sensor = types.ModuleType("oupes_pkg.sensor")
+    sensor.SENSOR_DESCRIPTIONS = (on, off)
+    sensor._slot_descriptions = lambda slot: []
+    binary = types.ModuleType("oupes_pkg.binary_sensor")
+    binary.BINARY_SENSOR_DESCRIPTIONS = ()
+    monkeypatch.setitem(sys.modules, "oupes_pkg.sensor", sensor)
+    monkeypatch.setitem(sys.modules, "oupes_pkg.binary_sensor", binary)
+    assert _REAL_ATTR_BACKED_KEYS() == {"on_row": 5}
