@@ -1,22 +1,23 @@
 # Changelog
 
-## 2.1.5-beta1 - 2026-12-07
+## master
 
 * **Retired entities come back on their own.** The pass that hides entities for fields a station never
   sends was one-way: once an attribute had not appeared within 20 polls it was disabled for good, and
   the registry keeps that across updates and reinstalls. On issue #18 that verdict was reached while
   the decoder was dropping every frame, so seven sensors (AC Output Power, AC Output + Inverter, Main
   Unit Temperature, Total Output Power, USB-A/USB-C) were switched off and had to be re-enabled by hand
-  after each update. They are now re-enabled automatically when their attribute starts reporting.
-  Entities the user disabled by hand are still never touched.
-* **A silent decoder is no longer evidence about the firmware.** The retire pass does nothing unless the
-  session has applied at least one value, which is what would have prevented the misjudgement above.
+  after each update. They are now re-enabled as soon as their attribute reports, straight after a
+  restart too. Entities the user disabled by hand are still never touched, and neither are fields a UPS
+  never sends or sensors that ship disabled by default.
+* **A silent decoder is no longer evidence about the firmware.** The retire pass does nothing until at
+  least one attribute has been decoded.
 * Diagnostics list, per channel, which dpids were seen - `connection.dpids_from_bluetooth` and
   `lan_session.dpids`, numbers only. Issue #18's overnight log showed the expansion pack's voltage,
   temperature and power never arriving over Bluetooth while the LAN session was answering, and this is
   what says whether those replies carry the pack.
-
-
+* If you tested 2.1.5-beta1 over Bluetooth: its retire pass never ran there, so retired entities did not
+  come back. Fixed.
 * _...Add new stuff here..._
 
 ## 2.1.4 - 2026-12-07
