@@ -62,6 +62,19 @@ def test_release_workflow_is_idempotent():
         "workflow must check for an existing release before creating one"
 
 
+def _numeric(version: str) -> tuple[int, ...]:
+    """Numeric parts of a version, so a pre-release does not crash the comparison.
+
+    A pre-release (``2.1.5-beta1``) is a real release that testers install, and it must not break
+    the guard that compares the tree with the tag list (2026-12-07).
+    """
+    parts = []
+    for chunk in version.split("."):
+        digits = "".join(c for c in chunk if c.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
 def test_changelog_and_tags_agree():
     """Every local release tag has a CHANGELOG section, and every section but one has its tag.
 
@@ -87,9 +100,9 @@ def test_changelog_and_tags_agree():
     # otherwise "fail" for tags that did not exist when it was written - the
     # v1.4.24 run did exactly that once v1.4.25 and v1.4.26 were tagged.
     version = _manifest_version()
-    here = tuple(int(p) for p in version.split("."))
+    here = _numeric(version)
     def at_or_below(v: str) -> bool:
-        return tuple(int(p) for p in v.split(".")) <= here
+        return _numeric(v) <= here
     entries = {e for e in entries if at_or_below(e)}
     tags = {t for t in tags if at_or_below(t)}
 

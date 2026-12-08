@@ -12,6 +12,13 @@ Safety rules, deliberately conservative:
     switches and buttons are never retired, because a setting that reports nothing is still usable
   * the attribute must have **never** appeared in AUTO_RETIRE_AFTER_POLLS successful polls
   * retiring means `disabled_by: integration`: hidden, history kept, reversible from the UI
+  * **and it undoes itself**: when a field that was retired starts reporting, its entities are
+    re-enabled automatically (2026-12-07, issue #18). Retirement used to be one-way, so a build whose
+    decoder dropped those frames disabled the sensors permanently - and the registry keeps that state
+    across updates and reinstalls, which meant the reporter re-enabled the same seven entities after
+    every update. A retirement that is wrong should heal, not nag.
+  * nothing is retired while the session has applied no values at all: that says the decoder is
+    silent, not the station, and judging the station on it is exactly the mistake above
   * every retirement is logged by name
 """
 from __future__ import annotations
@@ -67,6 +74,10 @@ def async_retire_silent_entities(
     hass: HomeAssistant, entry: ConfigEntry, coordinator
 ) -> int:
     """Disable our own entities whose attribute has never been seen. Returns how many."""
+    # A session that parsed nothing is evidence about the decoder, not about the firmware.
+    # Judge only when values are actually landing (2026-12-07, issue #18).
+    if getattr(coordinator, "live_values_applied", 0) <= 0:
+        return 0
     if coordinator.polls_seen < AUTO_RETIRE_AFTER_POLLS:
         return 0
     started = getattr(coordinator, "started_at", None)
@@ -100,10 +111,36 @@ def async_retire_silent_entities(
             entity.entity_id, attr, coordinator.polls_seen,
         )
 
+    restored = _restore_seen_entities(hass, entry, coordinator, registry, keys)
+
     if retired:
         _LOGGER.info(
             "oupes_mega_ble: %d entities retired for %s after %d polls (fields this firmware "
             "does not send). Re-enable any of them from the entity settings if you disagree.",
             retired, entry.title, coordinator.polls_seen,
         )
-    return retired
+    return retired + restored
+
+
+def _restore_seen_entities(hass, entry, coordinator, registry, keys) -> int:
+    """Re-enable our own entities whose attribute has started reporting again.
+
+    Only entities disabled by *this integration* are touched - anything the user disabled by hand
+    stays disabled, because that is a decision, not a guess (2026-12-07, issue #18).
+    """
+    seen = coordinator.seen_attrs
+    restored = 0
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.disabled_by is not er.RegistryEntryDisabler.INTEGRATION:
+            continue
+        key = entity.unique_id.split("_", 1)[-1]
+        attr = keys.get(key)
+        if attr is None or attr not in seen:
+            continue
+        registry.async_update_entity(entity.entity_id, disabled_by=None)
+        restored += 1
+        _LOGGER.info(
+            "oupes_mega_ble: re-enabled %s - attribute %d is reporting again",
+            entity.entity_id, attr,
+        )
+    return restored

@@ -72,6 +72,9 @@ def fake_coordinator(polls=1000, minutes=180, seen=(), stale_minutes=0):
         started_at=now - datetime.timedelta(minutes=minutes),
         last_successful_poll=now - datetime.timedelta(minutes=stale_minutes),
         seen_attrs=set(seen),
+        # Retiring only happens when the decoder is actually producing values (2026-12-07):
+        # "parsed nothing" is evidence about the decoder, not about the firmware.
+        live_values_applied=10,
     )
 
 
@@ -140,3 +143,27 @@ def test_a_key_outside_the_map_is_ignored():
     entries = [make_entry("ac_charge_power")]
     retired, registry = run(entries, coordinator)
     assert registry.updated == []
+
+
+def test_a_retired_field_that_starts_reporting_is_re_enabled():
+    """Retirement used to be one-way (2026-12-07, issue #18): a build whose decoder dropped those
+    frames switched the sensors off for good, and the registry keeps that across updates, so the
+    reporter re-enabled the same seven entities after every update. A wrong retirement should heal."""
+    coordinator = fake_coordinator(seen=(12,))          # dpid 12 now reports
+    entries = [make_entry("dc_12v_output")]
+    entries[0].disabled_by = retire.er.RegistryEntryDisabler.INTEGRATION
+    _, registry = run(entries, coordinator)
+    assert ("sensor.dc_12v_output", {"disabled_by": None}) in registry.updated, (
+        "a reporting attribute must re-enable its entity"
+    )
+
+
+def test_retirement_is_skipped_when_the_decoder_applied_nothing():
+    """Zero applied values says the decoder is silent, not the station - the exact misjudgement
+    that disabled the reporter's sensors on 2.0.20."""
+    coordinator = fake_coordinator(polls=1000, minutes=180, seen=())
+    coordinator.live_values_applied = 0
+    entries = [make_entry("dc_12v_output")]
+    retired, registry = run(entries, coordinator)
+    assert retired == 0
+    assert registry.entries[0].disabled_by is None

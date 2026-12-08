@@ -189,10 +189,19 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self.lan_session_stats: dict = {
             "enabled": False, "connected": False, "messages": 0, "attributes": 0,
             "connects": 0, "disconnects": 0, "last_close": "", "last_error": "", "host": "",
+            # Which dpids the LAN channel has answered with (numbers only, never values).
+            # Issue #18: over a whole night the expansion pack barely appeared on Bluetooth, and the
+            # open question is whether the LAN replies carry it while we publish nothing from that
+            # channel (2.0.20). One report with both lists side by side settles it.
+            "dpids": set(),
         }
         # Attributes that have appeared at least once, and how many polls have succeeded. Used to
         # retire entities for fields this firmware never sends (see AUTO_RETIRE_AFTER_POLLS).
         self.seen_attrs: set[int] = set()
+        # How many attribute values this session has applied. Zero means the decoder is reading
+        # nothing, which is not evidence about the firmware - the retire pass checks this before
+        # judging a station (2026-12-07, issue #18).
+        self.live_values_applied: int = 0
         self.polls_seen = 0
         self.started_at = datetime.now()
         self.device_name = name
@@ -678,7 +687,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             self._record_soc(data)
             self._record_energy(data)
             self._count_soc_rejections(data)
+            before = len(self.seen_attrs)
             self.note_seen_attributes(data)
+            if len(self.seen_attrs) > before:
+                self.live_values_applied += len(self.seen_attrs) - before
             return data
 
         raise UpdateFailed(
@@ -1433,6 +1445,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 stats["connected"] = True
                 stats["messages"] += 1
                 stats["attributes"] = len(attrs)
+                if attrs:
+                    stats["dpids"].update(attrs)
         except OupesTcpAuthError as exc:
             stats["last_error"] = f"station rejected the subscription: {exc}"
             _LOGGER.warning(
