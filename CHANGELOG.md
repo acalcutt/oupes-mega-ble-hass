@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.3 - 2026-12-09
+
 * **Battery Charge no longer misreads the Mega 1's multi-packet replies.** On a Mega 1 the station
   answers a Cmd2 read with an index-0 packet plus a continuation, and byte 2 of that first packet is
   the first entry's tag - the same byte a Cmd2 echo would occupy. The reassembly stripped it as an
@@ -11,7 +15,6 @@
   moment). Input power, temperatures and the external battery could be swallowed the same way, and a
   phantom `DPID 2` appeared. Reassembly now reads this firmware's tagged stream directly, per packet,
   and drops the incomplete entry a full packet leaves behind instead of gluing it to the next one.
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.2 - 2026-12-08
 
