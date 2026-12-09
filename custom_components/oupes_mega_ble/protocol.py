@@ -932,6 +932,74 @@ def parse_ble_packet(data: bytearray) -> dict[int, int]:
     return results
 
 
+def _walk_numeric_tag_sequence(packets: list[bytearray]) -> dict[int, int] | None:
+    """Read a Mega-1 ``[0x02][len][attr][value]`` stream across packets, or None.
+
+    Why this exists (issue #18, 2026-12-09). The Mega 1 answers a Cmd2 read with an
+    index-0 packet plus a continuation, and byte 2 of the index-0 packet is the first
+    entry's tag ``0x02`` - the same value a Cmd2/Cmd3 echo would have. The generic
+    reassembly below strips byte 2 as an echo and then reads the stream with the
+    compact ``[len][attr][value]`` reader, so every entry after that is one byte off.
+    On the reporter's captures that turned the next entry's *attr number* into attr 3's
+    value: ``02 03 20 80 03`` (attr 32 = 896) read as ``[len=2][attr=3][value=0x20]``,
+    i.e. Battery Charge = 32 %, then 21 % / 30 % / 80 % from the same shift. The device
+    was at 50-54 % and the LAN channel agreed; only this path was wrong.
+
+    Frame layout is the usual 20 bytes: byte 0 header, byte 1 pkgSn, bytes 2-18 payload,
+    byte 19 CRC-8 (verified over every capture). Two firmware habits are measured, not
+    guessed:
+
+    * A packet that runs out of room ends with a lone ``0x02`` and the next packet
+      restarts the entry from its tag. Carrying that lone tag into the next packet is
+      what produced the phantom ``attr 3 = 32``, so a trailing partial entry is dropped
+      rather than glued on: measured across four captures, the firmware never completes
+      one in the following packet, and gluing it read the next packet's tag as a value
+      (attr 23 = 2 instead of 0, then the rest of the walk fell apart).
+
+    Returns None unless every non-padding byte belonged to an entry, a known prefix or
+    that trailing tag: the strictness is what keeps the original Mega 1's compact
+    settings replies (``02 01 04`` = AC Output 4) on the existing reader instead of
+    being mistaken for a tagged stream.
+    """
+    results: dict[int, int] = {}
+    aligned = True
+    for pkt in packets:
+        if len(pkt) < 3:
+            continue
+        chunk = bytes(pkt[2:len(pkt) - 1])
+        if chunk[:3] == b"\x02\x36\x00":
+            # External-battery continuation: a 3-byte lead-in before the entries.
+            chunk = chunk[3:]
+        i, n = 0, len(chunk)
+        while i < n:
+            byte = chunk[i]
+            if byte == 0x00:
+                if any(chunk[i:]):
+                    i += 1  # padding in the middle: step over it, do not realign
+                    continue
+                break
+            if byte != TLV_TAG_NUMERIC or i + 1 >= n:
+                # lone trailing tag: the next packet restarts the entry
+                if byte == TLV_TAG_NUMERIC and i + 1 >= n:
+                    i += 1
+                    continue
+                aligned = False
+                break
+            length = chunk[i + 1]
+            if not 2 <= length <= 8:
+                aligned = False
+                break
+            if i + 2 + length > n:
+                break  # partial entry at the packet end: dropped, see the docstring
+            attr = chunk[i + 2]
+            if attr in _NUMERIC_TAG_ATTRS:
+                results[attr] = _decode_attr_int(attr, chunk[i + 3: i + 2 + length])
+            i += 2 + length
+        if not aligned:
+            return None
+    return results
+
+
 def parse_packet_sequence(packets: list[bytearray]) -> dict[int, int]:
     """Reassemble a multi-packet BLE sequence and parse TLVs.
 
@@ -961,6 +1029,14 @@ def parse_packet_sequence(packets: list[bytearray]) -> dict[int, int]:
     first = packets[0]
     if len(packets) == 1:
         return parse_ble_packet(first)
+
+    # Mega 1 tagged telemetry (issue #18): byte 2 is the first entry's tag, not an echo.
+    # Tried before the generic path because that path strips byte 2 as an echo and then
+    # misreads every entry by one byte. Falls through when the strict walk does not fit.
+    if len(first) >= 3 and first[2] == TLV_TAG_NUMERIC:
+        tagged = _walk_numeric_tag_sequence(packets)
+        if tagged is not None:
+            return tagged
 
     # Determine if this is a settings response from the first packet
     is_settings = len(first) >= 3 and (first[1] & 0x7F) == 0 and first[2] in (0x02, 0x03)
