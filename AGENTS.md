@@ -73,6 +73,14 @@ commit is as fragile as the disk.
   holding it makes HA fail with `org.bluez.Error.InProgress`.
 - Do not re-add a station in the vendor app while HA owns it — the app writes its own key and HA is
   then refused (`03 80 01 01 01`), which raises the repair issue.
+- **A Mega 1 reply is two packets, and byte 2 is the TLV tag, not a Cmd2 echo.** Treating it as an
+  echo shifts every entry one byte and hands attr 3 the next entry's attribute number: Battery
+  Charge read 32 %/21 %/30 % for a whole capture while the station sent 50-54 % (issue #18). Frame
+  layout, the lone trailing tag, the ext-battery lead-in and the compact-reply fallback are all in
+  `docs/GUARDIAN-WP-BLE.md` §14 — read it before touching `parse_packet_sequence`.
+- Before believing a decoded value is wrong, compare with `lan_session.dpid3` in the diagnostics:
+  the same field over the station's own network API. Two channels disagreeing means a decoder bug;
+  two channels agreeing means the station really is saying that.
 
 ## Scope warning
 

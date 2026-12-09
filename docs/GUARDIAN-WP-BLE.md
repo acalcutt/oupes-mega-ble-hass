@@ -619,3 +619,73 @@ reportable.
   the battery is doing* but never *what it has been told to do*.
 * Do not write a switch or number that pretends to control these. A control that lies
   is worse than a missing control.
+
+---
+
+## 14. Mega 1 (`TT`) telemetry framing — the two-packet trap
+
+Not a `WP` family, but this file is where the frame notes live, and this section exists
+because the same mistake was made twice: a reply was read as if byte 2 were a Cmd2 echo.
+On a Mega 1 it is not. Issue #18, measured 2026-12-09 over four captures (`2.1.3`,
+`2.1.5-beta1`, `2.2.0-beta.2`), with the CRC checked on every frame.
+
+**A notification is 20 bytes**
+
+```
+00  header (0x01)
+01  pkgSn   low 7 bits = packet index, bit 7 = last packet of the sequence
+02-18       payload
+19          CRC-8/SMBUS (poly 0x07, init 0x00) over bytes 0-18
+```
+
+**A read answer is two packets**
+
+```
+idx 0  last=0   Cmd2 response   payload = entries
+idx 1  last=1   continuation    payload = more entries, or padding
+```
+
+**An entry is `[0x02][len][attr][value…]`**
+
+`len` counts the attr byte plus the value bytes, so it is 2..8; values are
+little-endian. `02 03 1e 34 17` is attr 30 = 0x1734 = 5940.
+
+**The trap**
+
+Byte 2 of the index-0 packet is the first entry's **tag**, and it has the same value as a
+Cmd2/Cmd3 **echo** byte on other firmwares. Strip it as an echo and then read the rest
+with the compact `[len][attr][value]` reader — which consumes no per-entry tag — and every
+entry after the first is one byte off. The visible symptom is that the *next* entry's
+attribute number becomes attr 3's value:
+
+```
+02 03 20 80 03   attr 32 = 896        (correct)
+  read as [len=2][attr=3][v=0x20]  ->  Battery Charge = 32 %
+  attr 21's entry  ->  Battery Charge = 21 %      attr 80's entry -> 80 %
+```
+
+On issue #18 the station sent 50-54 % for a whole capture while the integration published
+32/21/30/80; the LAN channel's own dpid 3 read 54 % in the same window, which is what
+proved the Bluetooth numbers were ours, not the station's.
+
+**Two firmware habits, both measured**
+
+* A packet that runs out of room ends with a **lone `0x02`**, and the next packet restarts
+  the entry from its tag. Carrying that tag into the next packet is what produced the
+  phantom 32 %; drop it. Do not carry partial entries across packets at all — the firmware
+  never completes one there, and gluing it reads the next packet's tag as a value.
+* External-battery continuations start with a **3-byte lead-in `02 36 00`** before their
+  entries (attr 78/79/80). Skip exactly those three bytes, nothing more.
+
+**The rule to keep**
+
+Read this firmware's stream with `protocol._walk_numeric_tag_sequence()` and keep it
+strict: it returns `None` unless every non-padding byte belongs to an entry, the known
+lead-in, or that trailing tag. The strictness matters because the *original* Mega 1's
+settings replies are **compact** (`[len][attr][value]` after an echo), where `02 01 04` is
+AC Output = 4, not a tag of length 1 — those must fall through to the existing reader.
+`tests/test_mega1_tagged_sequence.py` replays real frames for both cases.
+
+Cross-check when a value looks wrong: `lan_session.dpid3` in the diagnostics is the same
+field read over the station's network API. Two independent channels disagreeing is a
+decoder bug; two channels agreeing is the station.
