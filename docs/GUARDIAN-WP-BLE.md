@@ -335,6 +335,15 @@ If you need a claim rather than a pair, budget time for finding the real reset
 behaviour, and prefer keeping one known-good pairing rather than experimenting on the
 only station you have.
 
+### How a lost pairing was recovered here (2026-11-29)
+
+The vendor app will only claim an unbound station, and it insists on a successful login first. Both
+were satisfied without the vendor's servers, by pointing `api.upspowerstation.top` at a local
+stand-in over plain HTTP (the API has no TLS), logging in with the real account, and letting the app
+do its normal BLE claim. The station came out holding the same derived key. That is a recovery lever
+for an emergency, not a supported configuration: it depends on the app's current behaviour, and it
+disables firmware updates while it is in place.
+
 ---
 
 ## 8. "It paired but has no data"
