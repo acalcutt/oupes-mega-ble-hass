@@ -2,6 +2,15 @@
 
 ## master
 
+* **Battery Charge no longer misreads the Mega 1's multi-packet replies.** On a Mega 1 the station
+  answers a Cmd2 read with an index-0 packet plus a continuation, and byte 2 of that first packet is
+  the first entry's tag - the same byte a Cmd2 echo would occupy. The reassembly stripped it as an
+  echo and then read the stream with the compact reader, so every entry was one byte off: the next
+  entry's *attribute number* became Battery Charge's value. On issue #18 that meant 32 %, 21 %, 30 %
+  and 80 % while the station was really sending 50-54 % (the LAN channel read 54 % at the same
+  moment). Input power, temperatures and the external battery could be swallowed the same way, and a
+  phantom `DPID 2` appeared. Reassembly now reads this firmware's tagged stream directly, per packet,
+  and drops the incomplete entry a full packet leaves behind instead of gluing it to the next one.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.2 - 2026-12-08
