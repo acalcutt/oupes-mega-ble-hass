@@ -947,14 +947,21 @@ def _walk_numeric_tag_sequence(packets: list[bytearray]) -> dict[int, int] | Non
 
     Frame layout is the usual 20 bytes: byte 0 header, byte 1 pkgSn, bytes 2-18 payload,
     byte 19 CRC-8 (verified over every capture). Two firmware habits are measured, not
-    guessed:
+    guessed - and they pull in opposite directions, so both are handled explicitly:
 
-    * A packet that runs out of room ends with a lone ``0x02`` and the next packet
-      restarts the entry from its tag. Carrying that lone tag into the next packet is
-      what produced the phantom ``attr 3 = 32``, so a trailing partial entry is dropped
-      rather than glued on: measured across four captures, the firmware never completes
-      one in the following packet, and gluing it read the next packet's tag as a value
-      (attr 23 = 2 instead of 0, then the rest of the walk fell apart).
+    * **The tag is repeated.** A packet that runs out of room after a complete entry ends
+      with a lone ``0x02`` and the next packet restarts the entry from its own tag. Gluing
+      the carried tag on here read the next packet's tag as a value and produced the
+      phantom ``attr 3 = 32`` on the first captures.
+    * **The tag is not repeated.** The same firmware also ends a packet with the tag and
+      puts the *length* in the next packet: ``... 02 02 1e ff | 02`` then
+      ``03 20 87 03 ...`` is attr 32 = 903. Dropping that tag instead made the walk refuse
+      the packet and fall back to the compact reader, which is how a whole night of
+      ``Battery Charge`` sat at 32 % on 2026-12-09 while the station counted down 22 -> 19.
+
+    Which one it is cannot be read off the tag alone, so the next packet decides: it starts
+    with ``0x02`` (repeated tag, drop the carried fragment) or with anything else (continue
+    the entry).
 
     Returns None unless every non-padding byte belonged to an entry, a known prefix or
     that trailing tag: the strictness is what keeps the original Mega 1's compact
@@ -963,10 +970,22 @@ def _walk_numeric_tag_sequence(packets: list[bytearray]) -> dict[int, int] | Non
     """
     results: dict[int, int] = {}
     aligned = True
+    carry = b""
     for pkt in packets:
         if len(pkt) < 3:
             continue
         chunk = bytes(pkt[2:len(pkt) - 1])
+        if carry:
+            if chunk[:1] == b"\x02":
+                # The firmware repeats the tag at the start of the next packet when the
+                # entry did not fit, so the carried fragment is a duplicate - drop it.
+                carry = b""
+            else:
+                # ...or it writes only the tag here and the length in the next packet
+                # (measured 2026-12-10: `... 02 02 1e ff | 02` then `03 20 87 03 ...`,
+                # which is attr 32 = 903). Gluing that tag on is what fixes the 32 %.
+                chunk = carry + chunk
+                carry = b""
         if chunk[:3] == b"\x02\x36\x00":
             # External-battery continuation: a 3-byte lead-in before the entries.
             chunk = chunk[3:]
@@ -979,10 +998,9 @@ def _walk_numeric_tag_sequence(packets: list[bytearray]) -> dict[int, int] | Non
                     continue
                 break
             if byte != TLV_TAG_NUMERIC or i + 1 >= n:
-                # lone trailing tag: the next packet restarts the entry
                 if byte == TLV_TAG_NUMERIC and i + 1 >= n:
-                    i += 1
-                    continue
+                    carry = b"\x02"  # tag with its length still to come
+                    break
                 aligned = False
                 break
             length = chunk[i + 1]
@@ -990,7 +1008,8 @@ def _walk_numeric_tag_sequence(packets: list[bytearray]) -> dict[int, int] | Non
                 aligned = False
                 break
             if i + 2 + length > n:
-                break  # partial entry at the packet end: dropped, see the docstring
+                carry = chunk[i:]  # entry continues in the next packet
+                break
             attr = chunk[i + 2]
             if attr in _NUMERIC_TAG_ATTRS:
                 results[attr] = _decode_attr_int(attr, chunk[i + 3: i + 2 + length])

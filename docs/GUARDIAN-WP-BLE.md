@@ -668,14 +668,28 @@ On issue #18 the station sent 50-54 % for a whole capture while the integration 
 32/21/30/80; the LAN channel's own dpid 3 read 54 % in the same window, which is what
 proved the Bluetooth numbers were ours, not the station's.
 
-**Two firmware habits, both measured**
+**Three firmware habits, all measured**
 
-* A packet that runs out of room ends with a **lone `0x02`**, and the next packet restarts
-  the entry from its tag. Carrying that tag into the next packet is what produced the
-  phantom 32 %; drop it. Do not carry partial entries across packets at all — the firmware
-  never completes one there, and gluing it reads the next packet's tag as a value.
 * External-battery continuations start with a **3-byte lead-in `02 36 00`** before their
   entries (attr 78/79/80). Skip exactly those three bytes, nothing more.
+* A packet that runs out of room ends with a **lone `0x02`** — and what the next packet does
+  with it is **not consistent**, which is what made this bug come back. Both were captured
+  on the same station, hours apart:
+  * **Tag repeated:** the next packet starts with its own `0x02` tag
+    (`... | 02` then `02 03 20 80 03`). Gluing the carried tag on reads that tag as a value
+    and produces the phantom attr 3 = 32.
+  * **Tag not repeated:** the next packet supplies the *length*
+    (`... 02 02 1e ff | 02` then `03 20 87 03 ...` = attr 32 = 903). Dropping the carried
+    tag here makes the walk refuse the packet, and the fallback reader publishes attr 3 = 32
+    again — a whole night of Battery Charge sat at 32 % on 2026-12-09 while the station
+    counted 22 → 19 and the app showed the same.
+* A **carried fragment longer than a tag** (tag + length + attr + some value bytes) is only
+  continued when the next packet does not start with `0x02`; otherwise the firmware
+  abandoned it and it must be dropped.
+
+The rule that covers all three: carry the fragment, then let the next packet decide —
+starts with `0x02` means "repeated tag, drop the fragment", anything else means "continue
+the entry". Do not hard-code either behaviour.
 
 **The rule to keep**
 
