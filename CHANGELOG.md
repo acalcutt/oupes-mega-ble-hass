@@ -2,6 +2,16 @@
 
 ## master
 
+* **The second half of the Mega 1 reply bug: Battery Charge could still stick at 32 %.** The
+  2.2.0-beta.3 fix read the tagged stream but assumed the firmware always repeats the tag when an
+  entry does not fit in a packet. It does not always: the same station also ends a packet with the
+  tag and puts the *length* in the next one (`... 02 02 1e ff | 02` then `03 20 87 03 ...` is attr
+  32 = 903). Dropping the carried tag there made the reader refuse the packet and fall back to the
+  old one-byte-off path, so Battery Charge sat at 32 % for a whole night while the station counted
+  22 -> 19 and the app showed the same; plugging in happened to switch the frame shape back. The
+  reader now carries the fragment and lets the next packet decide - repeated tag means drop it,
+  anything else means continue the entry - which matches every frame in all five captures (zero
+  disagreement against the same packets parsed one at a time).
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.3 - 2026-12-09

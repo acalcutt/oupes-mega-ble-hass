@@ -51,10 +51,15 @@ CONT_ZEROS = "0181000000000000000000000000000000000097"
 RESP_AC93_SPLIT = "01000202055d0203155302020316530202021772"
 # external-battery continuation: 3-byte lead-in, then attr 78/79/80
 CONT_EXT = "018102360002034e341702024f35020350ef0260"
+# overnight 2026-12-09: the runtime entry does not fit, so the packet ends with a lone tag
+# and the continuation starts with the *length* byte (no repeated tag)
+RESP_RUNTIME_SPLIT = "010002020105020203160202044202021eff0268"
+CONT_LENGTH_FIRST = "0181032087030202330102026900000000000029"
 
 
 def test_captured_frames_are_internally_consistent():
-    for frame in (RESP_SOC50, CONT_FULL, RESP_AC92, CONT_ZEROS, RESP_AC93_SPLIT, CONT_EXT):
+    for frame in (RESP_SOC50, CONT_FULL, RESP_AC92, CONT_ZEROS, RESP_AC93_SPLIT, CONT_EXT,
+                  RESP_RUNTIME_SPLIT, CONT_LENGTH_FIRST):
         assert _crc_ok(frame), frame
 
 
@@ -80,10 +85,10 @@ def test_input_power_block_keeps_its_own_dpids():
     assert 2 not in parsed, "phantom attr 2 is the sign of the one-byte shift"
 
 
-def test_partial_trailing_entry_is_dropped_not_glued():
-    """Packet ends with an incomplete attr-23 entry; the next packet starts a new one.
+def test_partial_entry_is_dropped_when_the_next_packet_restarts_with_a_tag():
+    """Packet ends with an incomplete attr-23 entry; the next packet starts its own tag.
 
-    Gluing them read the next packet's tag as attr 23's value (2) and then lost the rest.
+    Gluing them read the next packet's tag as attr 23's value (2) and lost everything after.
     """
     parsed = protocol.parse_packet_sequence(_pkts(RESP_AC93_SPLIT, CONT_FULL))
     assert parsed.get(3) is None  # this reply carries no Battery Charge at all
@@ -91,6 +96,29 @@ def test_partial_trailing_entry_is_dropped_not_glued():
     assert parsed[22] == 595
     assert parsed[32] == 896  # the continuation's own attr 32, not 890
     assert 2 not in parsed, parsed
+
+
+def test_partial_entry_is_continued_when_the_next_packet_starts_with_a_length():
+    """Overnight 2026-12-09: Battery Charge sat at 32 % for an hour on this exact shape.
+
+    The reply ends with the tag of the attr-32 entry and the continuation supplies its
+    length, so the tag has to be carried. Dropped instead, the walk refused the packet and
+    the fallback reader published attr 3 = 0x20 = 32 while the station counted down 22 -> 19.
+    """
+    parsed = protocol.parse_packet_sequence(_pkts(RESP_RUNTIME_SPLIT, CONT_LENGTH_FIRST))
+    assert parsed[3] == 0x16 == 22, parsed
+    assert parsed[32] == 0x0387 == 903, parsed
+    assert parsed[51] == 1
+    assert parsed[105] == 0
+    assert parsed[30] == 0xFF  # runtime minutes, encoded in the last entry that fit
+    assert 2 not in parsed, parsed
+
+
+def test_carried_entry_is_completed_by_padding():
+    """A partial entry met by zero padding completes there (attr 23 = 0, no solar)."""
+    parsed = protocol.parse_packet_sequence(_pkts(RESP_AC92, CONT_ZEROS))
+    assert parsed[23] == 0, parsed
+    assert parsed[21] == 589
 
 
 def test_external_battery_lead_in_is_skipped():
