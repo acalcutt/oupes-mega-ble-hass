@@ -33,7 +33,9 @@ welcome, whether it works or not.
 You can tell the two Bluetooth families apart by the name the station advertises: Guardian / D5 V2
 stations show up as **`WP`**, Mega stations as **`TT`**. They are set up differently (see below).
 
-## What you need
+## Installation
+
+### What you need
 
 - **Home Assistant 2023.6 or later.**
 - **Bluetooth that can reach the station**: an adapter on the machine running Home Assistant, or an
@@ -43,14 +45,14 @@ stations show up as **`WP`**, Mega stations as **`TT`**. They are set up differe
   often live in garages and outbuildings, so an ESP32 next to the unit is usually the fix for range.
 - **For a Guardian / D5 V2: the Cleanergy app**, with the station already added to your account.
   Home Assistant reuses the pairing the app made; it cannot pair one of these stations on its own.
+  During setup you choose **Fetch key from Cleanergy cloud account** and sign in with the app's
+  email and password, which looks up everything Home Assistant needs.
 
 > **WiFi does not work on Guardian / D5 V2 / D5 6000 Plus stations.** Their firmware has no local
 > network interface; it only talks to the vendor cloud. Use Bluetooth, through a proxy if the station
 > is far away. The WiFi name and password fields you may see during setup only hand your network to
 > the station for the vendor app; Home Assistant keeps using Bluetooth either way, so leave them
 > blank. (Mega stations can also be read over the LAN, see [Over the LAN](#over-the-lan-mega-family).)
-
-## Installation
 
 ### Marketplace (formerly HACS)
 
@@ -97,9 +99,9 @@ uninstall first**: that deletes the config entry and renames your entities.
 2. When asked how to provide the device key, choose **Fetch key from Cleanergy cloud account** and
    sign in with the email and password you use in the Cleanergy app. It is a one-time request and the
    password is not stored. (The vendor's API is plain HTTP, just as it is for the app.)
-3. **Write down the five-digit user ID** Home Assistant shows you. Setup will not finish until you
-   confirm you have it. It is all you need to add the station again later, without email, password or
-   internet.
+3. **Write down the five-digit user ID** Home Assistant shows you. It is a number, not your email
+   address. Setup will not finish until you confirm you have it. It is all you need to add the
+   station again later, without email, password or internet.
 4. Leave **Connection settings** at their defaults and submit.
 
 Entities appear within about 15-20 seconds: about 29 for the station plus five for each expansion
@@ -154,9 +156,9 @@ on the station changes.
 | Setting | What it does |
 |---|---|
 | **Continuous BLE connection** | Keeps the connection open and receives updates as the station sends them (recommended). Turn it off to connect, read and disconnect on a schedule instead, which lets the app connect in between. |
-| **Live update throttle** | Continuous mode: the shortest gap between two updates in Home Assistant, 1-30 s (default 1). Raise it to 5 or 10 for a calmer dashboard. |
-| **Poll interval** | Polled mode: how often to connect and read, 10-600 s (default 30). |
-| **Stale timeout** | How long the last values keep showing after the connection fails before entities go unavailable, 1-120 min (default 15). |
+| **Live update throttle** | Continuous mode: the shortest gap between two updates in Home Assistant, in seconds. Range 1-30, default 1. Raise it to 5 or 10 for a calmer dashboard. |
+| **Poll interval** | Polled mode: how often to connect and read, in seconds. Range 10-600, default 30. |
+| **Stale timeout** | How long the last values keep showing after the connection fails before entities go unavailable, in minutes. Range 1-120, default 15. |
 | **Runtime noise filter** | Upper limit for runtime estimates, which the firmware sometimes reports as nonsense. Default 99 h; raise it only for a very large battery stack. |
 | **Cloud userId** | Guardian / D5 V2 only: the user ID the key is derived from. Changing it re-pairs the station. |
 | **Debug CSV logging** | Writes attribute values or raw Bluetooth packets to CSV files in your config folder, for troubleshooting. Leave off normally. |
