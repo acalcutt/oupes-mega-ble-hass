@@ -1,3 +1,5 @@
+# Changelog
+
 ## master
 
 * **Report a problem now writes the diagnostics file itself, and says so when your model is not in

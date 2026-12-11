@@ -158,6 +158,26 @@ class OUPESReportProblemButton(ButtonEntity):
         series = series_from_product_id(product_id)
         model = self.coordinator.device_name
 
+        # Write the same redacted diagnostics the UI would give them, so one press
+        # produces one file. Best-effort: a read-only config dir must not break the
+        # report, and the notification says exactly where the file is (or that it
+        # could not be written) - owner, 2026-12-10.
+        diag_path: Path | None = None
+        diag_error = ""
+        try:
+            payload = await async_get_config_entry_diagnostics(self.hass, self._entry)
+            text = json.dumps(payload, indent=2, default=str)
+            target = Path(self.hass.config.config_dir) / (
+                f"oupes_diagnostics_{self._entry.entry_id}.json"
+            )
+            await self.hass.async_add_executor_job(
+                lambda: target.write_text(text, encoding="utf-8")
+            )
+            diag_path = target
+        except Exception as exc:  # noqa: BLE001 - never fail a report over the file
+            diag_error = str(exc)
+
+
         body = [
             "### Before you submit",
             "",
@@ -216,9 +236,17 @@ class OUPESReportProblemButton(ButtonEntity):
         body += [
             "### Diagnostics",
             "",
-            "Please attach the diagnostics file: **Settings -> Devices & services -> OUPES -> "
-            "the entry -> Download diagnostics**. It is already redacted (no user id, no device "
-            "key, no openId) and makes most questions answerable in one round trip.",
+            (
+                f"Written by this button, already on this machine: `{diag_path}`. It is "
+                "redacted (no user id, no device key, no openId). Attach that file if you are "
+                "happy to make it public."
+                if diag_path is not None
+                else "Please attach the diagnostics file: **Settings -> Devices & services -> "
+                "OUPES -> the entry -> Download diagnostics**. It is already redacted (no user "
+                "id, no device key, no openId) and makes most questions answerable in one round "
+                "trip."
+                + (f" (The button could not write one here: {diag_error})" if diag_error else "")
+            ),
             "",
         ]
         # The snapshot is the only unbounded part of the report, and GitHub rejects
@@ -257,34 +285,6 @@ class OUPESReportProblemButton(ButtonEntity):
                     "",
                     *body[at : at + 1],
                 ]
-        # Write the same redacted diagnostics the UI would give them, so one press
-        # produces one file. Best-effort: a read-only config dir must not break the
-        # report, and the notification says exactly where the file is (or that it
-        # could not be written) - owner, 2026-12-10.
-        diag_path: Path | None = None
-        diag_error = ""
-        try:
-            payload = await async_get_config_entry_diagnostics(self.hass, self._entry)
-            text = json.dumps(payload, indent=2, default=str)
-            target = Path(self.hass.config.config_dir) / (
-                f"oupes_diagnostics_{self._entry.entry_id}.json"
-            )
-            await self.hass.async_add_executor_job(
-                lambda: target.write_text(text, encoding="utf-8")
-            )
-            diag_path = target
-        except Exception as exc:  # noqa: BLE001 - never fail a report over the file
-            diag_error = str(exc)
-
-        if diag_path is not None:
-            body += [
-                "### Diagnostics file",
-                "",
-                f"It is already on this machine: `{diag_path}` - written by the button, redacted "
-                "(no user id, no device key, no openId). Attach that file to this issue if you "
-                "are happy to make it public.",
-                "",
-            ]
         url = _issue_url(model, body)
         # Pressing the button is the user saying "I have something to report": make it
         # unmissable. The repair issue pops as a banner on the integration page and in
