@@ -2,6 +2,17 @@
 
 ## master
 
+* **Mega 2 Pro: "Total Input Power" no longer sits at a stale charge figure, and is named for what
+  it is.** On that model (product id `LtQmdj`) dpid 21 is the AC charge power, and the station keeps
+  repeating the last value after charging stops - measured at 914 W for twenty minutes with the plug
+  out, and 331 W through a whole idle stretch. The sensor now publishes 0 when grid draw minus AC
+  load is below the station's idle overhead (60 W on this model), and the station's own value
+  otherwise; it never computes a charge figure. The entity is renamed **AC Charging Power** there,
+  while its key and unique id stay the same, so entity ids and history are unaffected. Scoped by
+  product id - every Guardian 6000, D5 V2, D5 V2 Pro, Mega 1 and Mega 2 behaves exactly as before.
+  Also corrects the `SIGNED_ATTRS` note: a watt meter showed grid power negative means drawn from
+  the wall, not exported, and the app shows that same reading as positive.
+* _...Add new stuff here..._
 * **Report a problem now writes the diagnostics file itself, and says so when your model is not in
   our catalog.** One press produces `oupes_diagnostics_<entry>.json` in the Home Assistant config
   folder - the same redacted payload as the menu item, no user id, device key or openId - and the

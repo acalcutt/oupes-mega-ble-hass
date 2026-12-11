@@ -226,6 +226,30 @@ def series_from_product_id(product_id: str | None) -> str:
         return MODEL_CATALOG[product_id][1]
     return "unknown"
 
+# Models whose "Total Input Power" (dpid 21) is really the AC charge power and keeps
+# repeating its last value after charging stops. Value = the margin in watts.
+#
+# Measured on a Mega 2 Pro (`LtQmdj`), issue #41, 2026-12-10. Rear switch in ADJUST:
+#   idle, plugged in, 54 W load  -> dpid 21 = 331 for 13 min, grid drew  84 W  (30 W overhead)
+#   charging at 300 W, 60 W load -> dpid 21 = 317,            grid drew 377 W
+#   charging at 900 W, 54 W load -> dpid 21 = 914,            grid drew 968 W
+# So grid draw minus load is ~30 W when idle and equals the charge power when charging.
+# The margin sits in that gap: far above the measured overhead, far below the lowest
+# charge setting the app offers. It is a suppression rule only - when the arithmetic
+# says charging IS happening, the station's own value is published unchanged.
+#
+# Deliberately keyed by product id, not by series: nothing here has been measured on a
+# Guardian 6000, D5 V2 or D5 V2 Pro, and a series-wide rule would apply this Mega 2 Pro
+# behaviour to units nobody has watched.
+CHARGE_POWER_IDLE_MARGIN: dict[str, int] = {
+    "LtQmdj": 60,   # Mega 2 Pro
+}
+
+
+def charge_power_idle_margin(product_id: str | None) -> int | None:
+    """Margin in watts for this product id, or None when no rule applies to it."""
+    return CHARGE_POWER_IDLE_MARGIN.get((product_id or "").strip())
+
 
 # -- Per-series feature flags -------------------------------------------------
 # Maps series key -> set of setting DPID numbers the series is known to support.

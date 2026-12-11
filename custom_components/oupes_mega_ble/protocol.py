@@ -318,11 +318,21 @@ def _field(s: str, n: int) -> bytes:
 
 # Attributes whose value may legitimately be NEGATIVE.  The TLV values are raw
 # little-endian integers; reading one as unsigned turns a small negative into a value near
-# 4.29e9, which is what a Mega 2 Pro reported for grid input while it was exporting in EPS
-# mode (issue #2: 4,294,967,196 = 2^32 - 100, i.e. -100 W).  Grid input is the only
-# telemetry field observed to go negative: solar and total input are sums of sources and
-# have only been seen at or above zero, so they stay unsigned on purpose - a value that
-# suddenly reads ~4.29e9 there would mean a different bug worth seeing, not one to mask.
+# 4.29e9, which is what a Mega 2 Pro reported for grid input (issue #2: 4,294,967,196 =
+# 2^32 - 100, i.e. -100 W).
+#
+# What the sign MEANS was settled later, with a meter rather than an assumption (issue #41,
+# 2026-12-10): on a Mega 2 Pro in EPS mode, the reading was -84 W while a Kill-A-Watt on the
+# same cable measured ~85 W flowing INTO the station, and the vendor app shows that same
+# situation as +77 W.  So negative means power drawn from the wall, not exported - the
+# opposite of what this note said before, which came from issue #2's guess.  The sign is
+# left exactly as the station sends it (negating it would also change every Guardian) and
+# the discrepancy with the app is documented in docs/GUARDIAN-WP-BLE.md §14 instead.
+#
+# Grid input is the only telemetry field observed to go negative: solar and total input are
+# sums of sources and have only been seen at or above zero, so they stay unsigned on
+# purpose - a value that suddenly reads ~4.29e9 there would mean a different bug worth
+# seeing, not one to mask.
 SIGNED_ATTRS: frozenset[int] = frozenset({
     22,   # grid input power (W) - negative while exporting
 })

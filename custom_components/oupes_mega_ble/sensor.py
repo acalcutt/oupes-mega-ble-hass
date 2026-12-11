@@ -26,7 +26,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import entity_uid, CONF_USER_ID, DOMAIN
+from .const import charge_power_idle_margin, entity_uid, CONF_USER_ID, CONF_PRODUCT_ID, DOMAIN
 from .coordinator import OUPESMegaCoordinator
 from .protocol import (
     ATTR_MAP,
@@ -695,6 +695,11 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
         self._attr_native_unit_of_measurement = description.native_unit_of_measurement
         self._attr_unique_id = entity_uid(entry, description.key)
         self._attr_device_info = _device_info(coordinator)
+        # Mega 2 Pro only: dpid 21 is the AC charge power there, not a total. The key and
+        # unique_id stay put, so the entity id and history survive the rename.
+        self._charge_margin = charge_power_idle_margin(entry.data.get(CONF_PRODUCT_ID))
+        if self._charge_margin is not None and description.key == "total_input_power":
+            self._attr_name = "AC Charging Power"
         # Last plausible pooled SoC, held across a poll whose SoC field decoded
         # to something impossible (see protocol.SOC_PLAUSIBLE_MAX). Only used
         # by battery_reserve.
@@ -725,6 +730,32 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
             return False
         return True
 
+    def _charge_power_or_zero(self) -> int | None:
+        """0 when the station cannot be charging, else None (publish what it sent).
+
+        On a Mega 2 Pro dpid 21 keeps repeating its last charge figure after charging
+        stops - measured 2026-12-10: 914 W for twenty minutes with the plug out, and 331
+        for a whole idle stretch. The physics is in the other two fields: grid draw minus
+        AC load is ~30 W when idle and equals the charge power when charging (914 + 54 =
+        968, 317 + 60 = 377). So when that difference is below the model's margin, the
+        station cannot be charging and 0 is the honest number.
+
+        This never invents a charge figure: anything at or above the margin is published
+        from the station's own dpid 21, untouched. Missing grid or load data also falls
+        back to the station value, because absence is not evidence of idleness.
+        """
+        attrs = self.coordinator.data["attrs"]
+        grid = attrs.get(22)
+        load = attrs.get(5)
+        if load is None:
+            load = attrs.get(4)
+        if not isinstance(grid, (int, float)) or not isinstance(load, (int, float)):
+            return None
+        imported = -grid            # grid reads negative while drawing from the wall
+        if imported - load < self._charge_margin:
+            return 0
+        return None
+
     @property
     def extra_state_attributes(self) -> dict[str, object] | None:
         """Provenance and guard counters on the two entities that need them.
@@ -752,6 +783,10 @@ class OUPESMegaSensor(CoordinatorEntity[OUPESMegaCoordinator], SensorEntity):
         if self.coordinator.data is None:
             return None
         desc = self.entity_description
+        if desc.key == "total_input_power" and self._charge_margin is not None:
+            clamped = self._charge_power_or_zero()
+            if clamped is not None:
+                return clamped
         if desc.key == "battery_reserve":
             soc = average_pack_soc(
                 self.coordinator.data["attrs"],
