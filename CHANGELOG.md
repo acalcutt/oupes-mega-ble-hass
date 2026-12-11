@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.6 - 2026-12-11
+
 * **The authentication frames are no longer chosen by a guess.** The integration picked between the
   WP (account identity) and TT (legacy) AUTH sequences from the product-id catalog alone, so any
   model missing from that catalog was silently treated as "not WP" and handed the TT sequence. On
@@ -11,8 +15,6 @@
   identifies it **no frames are sent at all** - a repair issue explains why and asks for a
   diagnostics file. A missing sensor is recoverable; a station sent the wrong AUTH sequence is not.
   Nothing changes for any catalogued model.
-* _...Add new stuff here..._
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.5 - 2026-12-11
 
