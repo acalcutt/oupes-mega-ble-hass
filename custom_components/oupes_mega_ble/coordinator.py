@@ -250,11 +250,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         #
         # The sequence is NOT built here any more. Deciding it from the product-id catalog
         # alone meant that any model missing from MODEL_CATALOG was treated as "not WP" and
-        # handed the TT sequence - which is how a Guardian with a temporarily unlisted
-        # product id was sent eleven TT AUTH frames for eight minutes on 2026-12-10, after
-        # which it stopped streaming telemetry (issue #41). The advertised family is now
-        # consulted as well, at the moment of connecting, where the station's own name is
-        # available: build via init_sequence_for().
+        # offered the TT sequence, which is a guess about the firmware. The advertised
+        # family is consulted as well, at the moment of connecting, where the station's own
+        # name is available: build via init_sequence_for().
         self._device_key = device_key
         self._force_identity = bool(self.entry.options.get(CONF_FORCE_IDENTITY, False))
         # "WP" / "TT" from the advertisement, cached once a device was seen.
@@ -887,10 +885,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
         Only when *none* of those identifies the family is None returned, and the caller
         sends no frames and raises a repair issue. That refusal is deliberately narrow: the
-        two sequences really do differ in their AUTH frames, and the wrong one is the only
-        thing in this integration that has ever left a station answering nothing
-        (2026-12-10, issue #41). A missing sensor is recoverable in a minute; a station sent
-        the wrong AUTH sequence is not.
+        two sequences differ in their AUTH frames and the choice has to be made before the
+        first write, so a wrong guess is not a harmless no-op. A missing sensor is
+        recoverable in a minute; an unsure AUTH sequence is not worth sending.
 
         A station that is catalogued, or whose name says WP or TT, can never reach that
         branch - it always gets its frames.
@@ -934,8 +931,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
         Reached only when the product id is not in the catalog and the advertised name
         does not identify the family either. The station is fine - the integration is
-        declining to guess which of the two AUTH sequences it wants, because sending the
-        wrong one has left a station answering nothing before (issue #41, 2026-12-10).
+        declining to guess which of the two AUTH sequences it wants, because the choice has
+        to be made before the first write and a wrong one is not a harmless no-op.
         """
         if self._auth_path_refused or not self.entry_id:
             return
@@ -943,8 +940,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         _LOGGER.warning(
             "oupes_mega_ble: %s advertises product id %r, which is not in the model "
             "catalog, and its BLE name does not say WP or TT. No authentication frames "
-            "were sent: the two families use different AUTH sequences and guessing has "
-            "wedged a station before. Send a diagnostics file so the model can be added.",
+            "were sent: the two families use different sequences and the choice cannot be "
+            "made safely without knowing which. Send a diagnostics file so the model can "
+            "be added.",
             self.address, self.product_id,
         )
         ir.async_create_issue(

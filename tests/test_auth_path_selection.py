@@ -1,10 +1,9 @@
-"""The AUTH sequence must never be chosen by a guess (issue #41, 2026-12-10).
+"""The AUTH sequence must be chosen from evidence, never guessed.
 
-On that day a Guardian was temporarily removed from the product-id catalog. The coordinator
-decided the auth path from the catalog alone, so the station was sent the TT (Mega) AUTH
-frames for eight minutes, after which it stopped streaming telemetry and had to be power
-cycled. The rule now: decide from the catalog, then from the name the station advertises,
-and when neither identifies the family send **nothing** and raise a repair issue.
+The two station families use different AUTH frames, so the family has to be known before the
+first write. The rule: catalog first, then the family the station advertises in its Bluetooth
+name (WP / TT), then the force_identity override - and when none of those identifies the model,
+no frames at all plus a repair issue instead of a coin flip.
 """
 from __future__ import annotations
 
