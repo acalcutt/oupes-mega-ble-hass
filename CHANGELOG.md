@@ -2,6 +2,13 @@
 
 ## master
 
+* **The authentication frames are no longer chosen from the model catalog alone.** The integration
+  picked between the WP (account identity) and TT (legacy) AUTH sequences using only the product-id
+  catalog, so a model missing from it was silently treated as "not WP". The choice now uses the
+  catalog, then the family the station advertises in its Bluetooth name (`WP` / `TT`), then the
+  `force_identity` override - and when none of those identifies it, **no frames are sent at all**
+  and a repair issue asks for a diagnostics file. Nothing changes for any catalogued model, and an
+  uncatalogued `TT` station still connects exactly as before.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.5 - 2026-12-11

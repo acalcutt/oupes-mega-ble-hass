@@ -247,14 +247,17 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # Upstream never stores a user id for a TT install because its flow only asks for
         # one on the WP path; this fork mints an identity for every station, so the
         # filter has to live here as well as being absent in the flow.
-        auth_identity = series_wants_identity(self.product_series) or bool(
-            self.entry.options.get(CONF_FORCE_IDENTITY, False)
-        )
-        self._init_sequence = build_init_sequence(
-            device_key,
-            open_id=open_id if auth_identity else "",
-            user_id=user_id if auth_identity else 0,
-        )
+        #
+        # The sequence is NOT built here any more. Deciding it from the product-id catalog
+        # alone meant that any model missing from MODEL_CATALOG was treated as "not WP" and
+        # offered the TT sequence, which is a guess about the firmware. The advertised
+        # family is consulted as well, at the moment of connecting, where the station's own
+        # name is available: build via init_sequence_for().
+        self._device_key = device_key
+        self._force_identity = bool(self.entry.options.get(CONF_FORCE_IDENTITY, False))
+        # "WP" / "TT" from the advertisement, cached once a device was seen.
+        self._advertised_tag: str = ""
+        self._auth_path_refused = False
         self._continuous = continuous
         # The BLE client currently held open by the continuous task, so a
         # shutdown can close it explicitly. BLE proxies expose a small fixed
@@ -868,6 +871,93 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
             self.soc_samples.append((now, soc))
 
+    def init_sequence_for(self, ble_device=None) -> list[bytes] | None:
+        """The AUTH frames to send this station, or None when its family cannot be told.
+
+        The sequence is chosen from evidence, strongest first:
+
+        1. the product-id catalog (``guardian`` -> WP identity; any other *known* id ->
+           legacy). Every catalogued model therefore behaves exactly as it always has;
+        2. the name the station advertises: ``WP*`` -> identity, ``TT*`` -> legacy. That is
+           the same signal the config flow already uses to recognise the family, and it is
+           what makes this independent of the catalog being complete;
+        3. ``force_identity``, the owner's explicit override, when the name says nothing.
+
+        Only when *none* of those identifies the family is None returned, and the caller
+        sends no frames and raises a repair issue. That refusal is deliberately narrow: the
+        two sequences differ in their AUTH frames and the choice has to be made before the
+        first write, so a wrong guess is not a harmless no-op. A missing sensor is
+        recoverable in a minute; an unsure AUTH sequence is not worth sending.
+
+        A station that is catalogued, or whose name says WP or TT, can never reach that
+        branch - it always gets its frames.
+        """
+        if series_wants_identity(self.product_series):
+            return build_init_sequence(
+                self._device_key, open_id=self.open_id, user_id=self.user_id
+            )
+        if self.product_series != "unknown":
+            return build_init_sequence(self._device_key, open_id="", user_id=0)
+
+        tag = self._advertised_family(ble_device)
+        if tag == "WP":
+            return build_init_sequence(
+                self._device_key, open_id=self.open_id, user_id=self.user_id
+            )
+        if tag == "TT":
+            return build_init_sequence(self._device_key, open_id="", user_id=0)
+        if self._force_identity:
+            return build_init_sequence(
+                self._device_key, open_id=self.open_id, user_id=self.user_id
+            )
+        return None
+
+    def _advertised_family(self, ble_device) -> str:
+        """``"WP"``, ``"TT"`` or ``""`` from the station's advertised name.
+
+        Cached only once a device was actually seen, so an advertisement that is briefly
+        missing cannot latch a wrong answer; the next connect asks again.
+        """
+        if self._advertised_tag:
+            return self._advertised_tag
+        name = str(getattr(ble_device, "name", "") or "").strip().upper()
+        tag = "WP" if name.startswith("WP") else ("TT" if name.startswith("TT") else "")
+        if ble_device is not None and tag:
+            self._advertised_tag = tag
+        return tag
+
+    def _raise_unknown_family_issue(self) -> None:
+        """Say why no AUTH frames were sent, once, instead of failing silently.
+
+        Reached only when the product id is not in the catalog and the advertised name
+        does not identify the family either. The station is fine - the integration is
+        declining to guess which of the two AUTH sequences it wants, because the choice has
+        to be made before the first write and a wrong one is not a harmless no-op.
+        """
+        if self._auth_path_refused or not self.entry_id:
+            return
+        self._auth_path_refused = True
+        _LOGGER.warning(
+            "oupes_mega_ble: %s advertises product id %r, which is not in the model "
+            "catalog, and its BLE name does not say WP or TT. No authentication frames "
+            "were sent: the two families use different sequences and the choice cannot be "
+            "made safely without knowing which. Send a diagnostics file so the model can "
+            "be added.",
+            self.address, self.product_id,
+        )
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"unknown_family_{self.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="unknown_family",
+            translation_placeholders={
+                "name": self.device_name,
+                "product_id": str(self.product_id or "none advertised"),
+            },
+        )
+
     def _count_soc_rejections(self, data: OUPESData) -> None:
         """Count SoC values this update contained that the guard refuses.
 
@@ -1253,7 +1343,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if disconnected_event.is_set():
                 return
 
-            for i, pkt in enumerate(self._init_sequence):
+            init_seq = self.init_sequence_for(ble_device)
+            if init_seq is None:
+                self._raise_unknown_family_issue()
+                await client.disconnect()
+                return
+
+            for i, pkt in enumerate(init_seq):
                 if disconnected_event.is_set():
                     return
                 self._note_exchange("tx", f"init#{i + 1}", len(pkt))
@@ -1665,8 +1761,12 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if disconnected_event.is_set():
                 return True, data
 
-            # -- Step 3: send 11-packet init sequence ---------------------
-            for i, pkt in enumerate(self._init_sequence):
+            # -- Step 3: send 11-packet init sequence (or none) -----------
+            init_seq = self.init_sequence_for(ble_device)
+            if init_seq is None:
+                self._raise_unknown_family_issue()
+                return (False, data)
+            for i, pkt in enumerate(init_seq):
                 if disconnected_event.is_set():
                     uptime = _time.monotonic() - connect_ts
                     return (uptime < 2.0 and not got_data), data

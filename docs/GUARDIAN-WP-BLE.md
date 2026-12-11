@@ -754,3 +754,31 @@ entity ids and history survive.
 What is still unmeasured: the same three fields on a Guardian 6000, D5 V2, D5 V2 Pro, Mega 1
 or Mega 2. Nothing above is applied to them. If one of those reports a stale Total Input
 Power, add a row to that table with a capture - do not widen the rule on a hunch.
+
+---
+
+## 16. Which AUTH sequence
+
+Two families, two init sequences, and they are not interchangeable:
+
+* **WP** (Guardian, D5 V2, Mega 2 Pro - the `WP` BLE name) uses the account-bound
+  `config-net-info` frames: device key plus `openId` and `userId`.
+* **TT** (Mega 1/2/3/5 - the `TT` name) uses the legacy sequence: device key, no identity.
+
+The sequences differ in the frames they carry, so the family has to be known before the first
+write. The rule (`coordinator.init_sequence_for()`):
+
+1. catalog says `guardian` -> WP identity sequence;
+2. catalog says anything else that is known -> legacy sequence;
+3. otherwise the **advertised name**: `WP*` -> identity, `TT*` -> legacy;
+4. otherwise `force_identity` (the owner's explicit override);
+5. otherwise **send nothing** and raise a repair issue naming the product id.
+
+Step 5 is the only behaviour worth knowing about: when neither the catalog nor the advertised
+name identifies the family, the integration declines to write any AUTH frames at all rather
+than pick one. The station is left untouched, a warning is logged once, and a repair issue
+asks for a diagnostics file - the product id in it is enough to add the model.
+
+The advertised family is cached only once a device was actually seen, so a momentarily absent
+advertisement cannot latch a wrong answer. Any catalogued model, and any model that advertises
+`WP` or `TT`, always gets its frames.
