@@ -13,7 +13,9 @@ thread, not enough to identify a network.
 """
 from __future__ import annotations
 
+import json
 import urllib.parse
+from pathlib import Path
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
@@ -35,6 +37,7 @@ from .const import (
     series_from_product_id,    entity_uid,
 )
 from .coordinator import OUPESMegaCoordinator
+from .diagnostics import async_get_config_entry_diagnostics
 from .sensor import _device_info
 
 ISSUE_URL = "https://github.com/acalcutt/oupes-mega-ble-hass/issues/new"
@@ -155,6 +158,26 @@ class OUPESReportProblemButton(ButtonEntity):
         series = series_from_product_id(product_id)
         model = self.coordinator.device_name
 
+        # Write the same redacted diagnostics the UI would give them, so one press
+        # produces one file. Best-effort: a read-only config dir must not break the
+        # report, and the notification says exactly where the file is (or that it
+        # could not be written) - owner, 2026-12-10.
+        diag_path: Path | None = None
+        diag_error = ""
+        try:
+            payload = await async_get_config_entry_diagnostics(self.hass, self._entry)
+            text = json.dumps(payload, indent=2, default=str)
+            target = Path(self.hass.config.config_dir) / (
+                f"oupes_diagnostics_{self._entry.entry_id}.json"
+            )
+            await self.hass.async_add_executor_job(
+                lambda: target.write_text(text, encoding="utf-8")
+            )
+            diag_path = target
+        except Exception as exc:  # noqa: BLE001 - never fail a report over the file
+            diag_error = str(exc)
+
+
         body = [
             "### Before you submit",
             "",
@@ -178,6 +201,18 @@ class OUPESReportProblemButton(ButtonEntity):
             f"continuous connection: {'on' if self._entry.options.get(CONF_CONTINUOUS) else 'off'}",
             "",
         ]
+        if series == "unknown":
+            body += [
+                "### This model is not in our records yet",
+                "",
+                f"The product id `{product_id or 'none advertised'}` is not in the integration's "
+                "model catalog, so it is handled as an unknown family: only the settings and "
+                "readings every station is known to share. That is the safe default, not a fault.",
+                "",
+                "If you include this line in your report, we can add the model properly. Nothing "
+                "else is needed for that - the diagnostics below already carry the product id.",
+                "",
+            ]
         bad = _state_counts(self.hass, self._entry)
         if bad:
             body += [
@@ -201,9 +236,17 @@ class OUPESReportProblemButton(ButtonEntity):
         body += [
             "### Diagnostics",
             "",
-            "Please attach the diagnostics file: **Settings -> Devices & services -> OUPES -> "
-            "the entry -> Download diagnostics**. It is already redacted (no user id, no device "
-            "key, no openId) and makes most questions answerable in one round trip.",
+            (
+                f"Written by this button, already on this machine: `{diag_path}`. It is "
+                "redacted (no user id, no device key, no openId). Attach that file if you are "
+                "happy to make it public."
+                if diag_path is not None
+                else "Please attach the diagnostics file: **Settings -> Devices & services -> "
+                "OUPES -> the entry -> Download diagnostics**. It is already redacted (no user "
+                "id, no device key, no openId) and makes most questions answerable in one round "
+                "trip."
+                + (f" (The button could not write one here: {diag_error})" if diag_error else "")
+            ),
             "",
         ]
         # The snapshot is the only unbounded part of the report, and GitHub rejects
@@ -269,9 +312,16 @@ class OUPESReportProblemButton(ButtonEntity):
                     f"1. [Open the GitHub issue]({url}) - this station's details are already "
                     "filled in.\n"
                     "2. Describe what is wrong in one or two lines.\n"
-                    "3. Attach the diagnostics file: **Settings -> Devices & services -> OUPES "
-                    "-> the entry -> Download diagnostics**. It is already redacted and makes "
-                    "most questions answerable in one round trip.\n\n"
+                    + (
+                        f"3. Attach the diagnostics file this button just wrote: `{diag_path}`\n"
+                        if diag_path is not None else
+                        "3. Attach the diagnostics file: **Settings -> Devices & services -> "
+                        "OUPES -> the entry -> Download diagnostics**\n"
+                        + (f"   (the button could not write one here: {diag_error})\n"
+                           if diag_error else "")
+                    )
+                    + "   It is already redacted - no user id, no device key, no openId - and "
+                    "makes most questions answerable in one round trip.\n\n"
                     "A banner with the same link is now on the integration page, under "
                     "**Settings -> Repairs**, so you can find this again.\n\n"
                     f"Already reported this station? Search first: "

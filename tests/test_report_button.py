@@ -120,3 +120,31 @@ def test_report_url_also_reachable_as_plain_text():
 
     en = json.loads((ROOT / "translations" / "en.json").read_text(encoding="utf-8"))
     assert "Plain link, copy-paste" in en["issues"]["report_problem"]["description"]
+
+
+def test_an_uncatalogued_model_says_so_in_the_body():
+    """A product id we have never seen is normal, not a fault - and the report has to say
+    that, or the thread starts by asking which model it is (owner, 2026-12-10)."""
+    assert 'if series == "unknown":' in SRC
+    assert "### This model is not in our records yet" in SRC
+    assert "not in the integration's " in SRC  # "model catalog" split across the literal
+    assert "safe default, not a fault" in SRC
+
+
+def test_the_button_writes_a_redacted_diagnostics_file():
+    """One press, one file: the same redacted payload the UI menu produces, so a report
+    costs a single step. It must reuse the diagnostics module rather than re-deriving the
+    payload - the redaction rules live there."""
+    assert "from .diagnostics import async_get_config_entry_diagnostics" in SRC
+    assert "oupes_diagnostics_" in SRC
+    assert "json.dumps(payload" in SRC
+    # never leave the user guessing where it went, and never fail the report over it
+    assert "diag_path" in SRC and "diag_error" in SRC
+    assert "could not write one here" in SRC
+
+
+def test_the_file_write_cannot_break_a_report():
+    """A read-only config dir must still produce the GitHub link and the notification."""
+    press = SRC[SRC.index("async def async_press"):]
+    block = press[press.index("diag_path: Path | None = None"):]
+    assert "try:" in block and "except Exception as exc" in block

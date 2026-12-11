@@ -712,3 +712,45 @@ AC Output = 4, not a tag of length 1 — those must fall through to the existing
 Cross-check when a value looks wrong: `lan_session.dpid3` in the diagnostics is the same
 field read over the station's network API. Two independent channels disagreeing is a
 decoder bug; two channels agreeing is the station.
+
+---
+
+## 15. Mega 2 Pro (`LtQmdj`): the two power fields that mislead
+
+Measured 2026-12-10 on one Mega 2 Pro (issue #41), rear switch in **ADJUST**, with a
+Kill-A-Watt on the same cable. Three fields matter:
+
+| dpid | what it actually is | what it looks like |
+| --- | --- | --- |
+| 21 "Total Input Power" | the AC **charge** power | repeats its last value for minutes after charging stops |
+| 22 "Grid Input Power" | net at the AC port, signed | negative while drawing from the wall |
+| 106 "AC Charging Power" | the setting the app writes | matches the app's slider in ADJUST mode |
+
+The states, from that session:
+
+```
+idle, plugged in, 54 W load    dpid 21 = 331 (for 13 min)   grid = -84   load 54   (30 W overhead)
+charging, 300 W set, 60 W load dpid 21 = 317                grid = -377  load 60
+charging, 900 W set, 54 W load dpid 21 = 914                grid = -968  load 54
+unplugged, 51 W load           dpid 21 = 914 for 20 min      grid = 0     load 51
+```
+
+Two conclusions, both from that table:
+
+* **Grid (dpid 22) is signed and negative means imported.** The meter read ~85 W flowing
+  into the station while the field said -84, and the vendor app shows the same situation as
+  +77 W. The sign is left alone here - negating it would apply one unit's meter reading to
+  every Guardian - and this note is the record instead. The `SIGNED_ATTRS` comment in
+  `protocol.py` used to claim "negative while exporting"; a meter disproved that.
+* **Charge power = grid draw − load**, which is why dpid 21's stale value is detectable at
+  all: when that difference is under the model's margin the station cannot be charging.
+
+The integration therefore suppresses dpid 21 to **0** on this product id only
+(`CHARGE_POWER_IDLE_MARGIN` in `const.py`, 60 W) when `(-grid) − load` is below the margin,
+and publishes the station's own value otherwise. The entity is renamed **AC Charging Power**
+on this model, because that is what the field is; the key and `unique_id` are unchanged so
+entity ids and history survive.
+
+What is still unmeasured: the same three fields on a Guardian 6000, D5 V2, D5 V2 Pro, Mega 1
+or Mega 2. Nothing above is applied to them. If one of those reports a stale Total Input
+Power, add a row to that table with a capture - do not widen the rule on a hunch.
