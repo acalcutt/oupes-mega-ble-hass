@@ -247,14 +247,18 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # Upstream never stores a user id for a TT install because its flow only asks for
         # one on the WP path; this fork mints an identity for every station, so the
         # filter has to live here as well as being absent in the flow.
-        auth_identity = series_wants_identity(self.product_series) or bool(
-            self.entry.options.get(CONF_FORCE_IDENTITY, False)
-        )
-        self._init_sequence = build_init_sequence(
-            device_key,
-            open_id=open_id if auth_identity else "",
-            user_id=user_id if auth_identity else 0,
-        )
+        #
+        # The sequence is NOT built here any more. Deciding it from the product-id catalog
+        # alone meant that any model missing from MODEL_CATALOG was treated as "not WP" and
+        # handed the TT sequence - which is how a Guardian with a temporarily unlisted
+        # product id was sent eleven TT AUTH frames for eight minutes on 2026-12-10, after
+        # which it stopped streaming telemetry (issue #41). The advertised family is now
+        # consulted as well, at the moment of connecting, where the station's own name is
+        # available: build via init_sequence_for().
+        self._device_key = device_key
+        self._force_identity = bool(self.entry.options.get(CONF_FORCE_IDENTITY, False))
+        self._advertised_is_wp: bool | None = None
+        self._auth_path_refused = False
         self._continuous = continuous
         # The BLE client currently held open by the continuous task, so a
         # shutdown can close it explicitly. BLE proxies expose a small fixed
@@ -868,6 +872,79 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 return
             self.soc_samples.append((now, soc))
 
+    def init_sequence_for(self, ble_device=None) -> list[bytes] | None:
+        """The AUTH frames to send this station, or None when its family is unknown.
+
+        The sequence is chosen from evidence, strongest first:
+
+        1. the product-id catalog ("guardian" -> WP identity, anything else known -> legacy);
+        2. the name the station advertises, ``WP`` or ``TT`` - the same signal the config
+           flow already uses to recognise the family, and the reason this no longer
+           depends on the catalog being complete;
+        3. ``force_identity``, the owner's explicit override.
+
+        When none of those identifies the family the station gets **no frames at all** and
+        the caller raises a repair issue. That is deliberate: the two sequences differ in
+        their AUTH frames, and the wrong one is the only thing in this integration that has
+        ever left a station answering nothing (2026-12-10, issue #41). A missing sensor is
+        recoverable in a minute; a wedged station is not.
+        """
+        if series_wants_identity(self.product_series):
+            return build_init_sequence(
+                self._device_key, open_id=self.open_id, user_id=self.user_id
+            )
+        if self.product_series != "unknown":
+            return build_init_sequence(self._device_key, open_id="", user_id=0)
+
+        advertised = self._advertised_is_wp
+        if advertised is None and ble_device is not None:
+            advertised = str(getattr(ble_device, "name", "") or "").upper().startswith("WP")
+            self._advertised_is_wp = advertised
+        if advertised:
+            return build_init_sequence(
+                self._device_key, open_id=self.open_id, user_id=self.user_id
+            )
+        if self._force_identity:
+            return build_init_sequence(
+                self._device_key, open_id=self.open_id, user_id=self.user_id
+            )
+        if ble_device is not None or self._advertised_is_wp is False:
+            # The station is here and calls itself something that is not WP, but it is not
+            # in the catalog either: no sequence is knowable. Refuse rather than guess.
+            return None
+        return None
+
+    def _raise_unknown_family_issue(self) -> None:
+        """Say why no AUTH frames were sent, once, instead of failing silently.
+
+        Reached only when the product id is not in the catalog and the advertised name
+        does not identify the family either. The station is fine - the integration is
+        declining to guess which of the two AUTH sequences it wants, because sending the
+        wrong one has left a station answering nothing before (issue #41, 2026-12-10).
+        """
+        if self._auth_path_refused or not self.entry_id:
+            return
+        self._auth_path_refused = True
+        _LOGGER.warning(
+            "oupes_mega_ble: %s advertises product id %r, which is not in the model "
+            "catalog, and its BLE name does not say WP or TT. No authentication frames "
+            "were sent: the two families use different AUTH sequences and guessing has "
+            "wedged a station before. Send a diagnostics file so the model can be added.",
+            self.address, self.product_id,
+        )
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"unknown_family_{self.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="unknown_family",
+            translation_placeholders={
+                "name": self.device_name,
+                "product_id": str(self.product_id or "none advertised"),
+            },
+        )
+
     def _count_soc_rejections(self, data: OUPESData) -> None:
         """Count SoC values this update contained that the guard refuses.
 
@@ -1253,7 +1330,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if disconnected_event.is_set():
                 return
 
-            for i, pkt in enumerate(self._init_sequence):
+            init_seq = self.init_sequence_for(ble_device)
+            if init_seq is None:
+                self._raise_unknown_family_issue()
+                await client.disconnect()
+                return
+
+            for i, pkt in enumerate(init_seq):
                 if disconnected_event.is_set():
                     return
                 self._note_exchange("tx", f"init#{i + 1}", len(pkt))
@@ -1665,8 +1748,12 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if disconnected_event.is_set():
                 return True, data
 
-            # -- Step 3: send 11-packet init sequence ---------------------
-            for i, pkt in enumerate(self._init_sequence):
+            # -- Step 3: send 11-packet init sequence (or none) -----------
+            init_seq = self.init_sequence_for(ble_device)
+            if init_seq is None:
+                self._raise_unknown_family_issue()
+                return (False, data)
+            for i, pkt in enumerate(init_seq):
                 if disconnected_event.is_set():
                     uptime = _time.monotonic() - connect_ts
                     return (uptime < 2.0 and not got_data), data

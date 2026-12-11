@@ -309,6 +309,10 @@
     "report_problem": {
       "title": "Report an OUPES problem",
       "description": "You pressed **Report a problem** on **{name}**, so this banner is here to stay until the report is filed.\n\n1. [Open the GitHub issue]({url}) - this station's details are already filled in.\n2. Describe what is wrong in one or two lines.\n3. Attach the diagnostics file: **Settings -> Devices & services -> OUPES -> the entry -> Download diagnostics**. It is already redacted and makes most questions answerable in one round trip.\n\nNothing has been sent anywhere; the issue is only posted when you submit it yourself.\n\nPlain link, copy-paste if the link above does not open: {url}"
+    },
+    "unknown_family": {
+      "title": "{name}: model not recognised",
+      "description": "This station advertises product id `{product_id}`, which is not in the integration's model catalog, and its Bluetooth name does not say which family it belongs to (WP or TT).\n\n**The station is fine.** The integration is deliberately not sending any authentication frames, because the two families use different ones and sending the wrong one has left a station answering nothing before.\n\nPress **Report a problem** on this device and attach the diagnostics file it writes - the product id in there is all that is needed to add the model, and the next release will then connect normally."
     }
   }
 }

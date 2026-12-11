@@ -754,3 +754,35 @@ entity ids and history survive.
 What is still unmeasured: the same three fields on a Guardian 6000, D5 V2, D5 V2 Pro, Mega 1
 or Mega 2. Nothing above is applied to them. If one of those reports a stale Total Input
 Power, add a row to that table with a capture - do not widen the rule on a hunch.
+
+---
+
+## 16. Which AUTH sequence — and why guessing once broke a station
+
+Two families, two init sequences, and they are not interchangeable:
+
+* **WP** (Guardian, D5 V2, Mega 2 Pro — the `WP` BLE name) uses the account-bound
+  `config-net-info` frames: device key plus `openId` and `userId`.
+* **TT** (Mega 1/2/3/5 — the `TT` name) uses the legacy sequence: device key, no identity.
+
+The integration used to choose between them from the product-id catalog alone. Anything
+missing from `MODEL_CATALOG` counted as "not WP" and was handed the TT sequence.
+
+**Measured consequence, 2026-12-10 (issue #41).** A Guardian was temporarily removed from the
+catalog to test the "uncatalogued model" path. For eight minutes every reconnect sent the eleven
+TT AUTH frames to it. Afterwards the station answered keepalives and settings reads but streamed
+no telemetry, and it did not recover on its own; `dpids_from_bluetooth` contained only settings
+dpids (27, 41, 45-49, 58, 60, 63-67, 84, 105, 106, 113). No refusal frame (`03 80 01 01 01`) was
+seen, so the key was not rejected — the station simply never entered the streaming state.
+
+**The rule that replaced it** (`coordinator.init_sequence_for()`):
+
+1. catalog says `guardian` → WP identity sequence;
+2. catalog says anything else that is known → legacy sequence;
+3. otherwise the **advertised name**: `WP*` → identity, anything else → not WP;
+4. otherwise `force_identity` (the owner's explicit override);
+5. otherwise **send nothing**, raise a repair issue naming the product id, and ask for a
+   diagnostics file. The station is unaffected; the integration refuses to guess.
+
+**Do not test an unknown-model path on a station you cannot power cycle.** A catalog edit is
+not a read-only change: it silently moves the station onto a different AUTH sequence.
