@@ -23,8 +23,16 @@ def test_the_sequence_is_no_longer_built_in_the_constructor():
 
 
 def test_the_advertised_name_is_consulted_for_uncatalogued_models():
-    assert "startswith(\"WP\")" in SRC
+    assert 'tag = "WP" if name.startswith("WP") else ("TT" if name.startswith("TT") else "")' in SRC
     assert 'self.product_series != "unknown"' in SRC
+
+
+def test_a_tt_name_still_gets_the_legacy_sequence():
+    """An uncatalogued station that advertises TT is identifiable, so it connects."""
+    assert 'if tag == "TT":' in SRC
+    block = SRC[SRC.index('if tag == "TT":'):]
+    block = block[:block.index("if self._force_identity:")]
+    assert 'open_id="", user_id=0' in block
 
 
 def test_both_connect_paths_ask_for_the_sequence():
@@ -51,8 +59,10 @@ def test_the_refusal_is_raised_once_not_per_retry():
 
 def test_the_force_identity_override_still_wins():
     """The owner's explicit switch must keep working for a model we cannot place."""
-    block = SRC[SRC.index("def init_sequence_for"):]
-    block = block[:block.index("def _raise_unknown_family_issue")]
-    assert "self._force_identity" in block
+    fn = SRC[SRC.index("def init_sequence_for"):]
+    fn = fn[:fn.index("def _advertised_family")]
+    assert "self._force_identity" in fn
     # ...but it is consulted after the evidence, never instead of it
-    assert block.index("startswith(\"WP\")") < block.index("if self._force_identity:")
+    assert fn.index('tag = self._advertised_family(ble_device)') < fn.index("if self._force_identity:")
+    # and the advertised-name lookup itself follows both catalog checks
+    assert fn.index('self.product_series != "unknown"') < fn.index('tag = self._advertised_family(ble_device)')

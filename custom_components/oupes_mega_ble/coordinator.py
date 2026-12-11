@@ -257,7 +257,8 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         # available: build via init_sequence_for().
         self._device_key = device_key
         self._force_identity = bool(self.entry.options.get(CONF_FORCE_IDENTITY, False))
-        self._advertised_is_wp: bool | None = None
+        # "WP" / "TT" from the advertisement, cached once a device was seen.
+        self._advertised_tag: str = ""
         self._auth_path_refused = False
         self._continuous = continuous
         # The BLE client currently held open by the continuous task, so a
@@ -873,21 +874,26 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             self.soc_samples.append((now, soc))
 
     def init_sequence_for(self, ble_device=None) -> list[bytes] | None:
-        """The AUTH frames to send this station, or None when its family is unknown.
+        """The AUTH frames to send this station, or None when its family cannot be told.
 
         The sequence is chosen from evidence, strongest first:
 
-        1. the product-id catalog ("guardian" -> WP identity, anything else known -> legacy);
-        2. the name the station advertises, ``WP`` or ``TT`` - the same signal the config
-           flow already uses to recognise the family, and the reason this no longer
-           depends on the catalog being complete;
-        3. ``force_identity``, the owner's explicit override.
+        1. the product-id catalog (``guardian`` -> WP identity; any other *known* id ->
+           legacy). Every catalogued model therefore behaves exactly as it always has;
+        2. the name the station advertises: ``WP*`` -> identity, ``TT*`` -> legacy. That is
+           the same signal the config flow already uses to recognise the family, and it is
+           what makes this independent of the catalog being complete;
+        3. ``force_identity``, the owner's explicit override, when the name says nothing.
 
-        When none of those identifies the family the station gets **no frames at all** and
-        the caller raises a repair issue. That is deliberate: the two sequences differ in
-        their AUTH frames, and the wrong one is the only thing in this integration that has
-        ever left a station answering nothing (2026-12-10, issue #41). A missing sensor is
-        recoverable in a minute; a wedged station is not.
+        Only when *none* of those identifies the family is None returned, and the caller
+        sends no frames and raises a repair issue. That refusal is deliberately narrow: the
+        two sequences really do differ in their AUTH frames, and the wrong one is the only
+        thing in this integration that has ever left a station answering nothing
+        (2026-12-10, issue #41). A missing sensor is recoverable in a minute; a station sent
+        the wrong AUTH sequence is not.
+
+        A station that is catalogued, or whose name says WP or TT, can never reach that
+        branch - it always gets its frames.
         """
         if series_wants_identity(self.product_series):
             return build_init_sequence(
@@ -896,23 +902,32 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         if self.product_series != "unknown":
             return build_init_sequence(self._device_key, open_id="", user_id=0)
 
-        advertised = self._advertised_is_wp
-        if advertised is None and ble_device is not None:
-            advertised = str(getattr(ble_device, "name", "") or "").upper().startswith("WP")
-            self._advertised_is_wp = advertised
-        if advertised:
+        tag = self._advertised_family(ble_device)
+        if tag == "WP":
             return build_init_sequence(
                 self._device_key, open_id=self.open_id, user_id=self.user_id
             )
+        if tag == "TT":
+            return build_init_sequence(self._device_key, open_id="", user_id=0)
         if self._force_identity:
             return build_init_sequence(
                 self._device_key, open_id=self.open_id, user_id=self.user_id
             )
-        if ble_device is not None or self._advertised_is_wp is False:
-            # The station is here and calls itself something that is not WP, but it is not
-            # in the catalog either: no sequence is knowable. Refuse rather than guess.
-            return None
         return None
+
+    def _advertised_family(self, ble_device) -> str:
+        """``"WP"``, ``"TT"`` or ``""`` from the station's advertised name.
+
+        Cached only once a device was actually seen, so an advertisement that is briefly
+        missing cannot latch a wrong answer; the next connect asks again.
+        """
+        if self._advertised_tag:
+            return self._advertised_tag
+        name = str(getattr(ble_device, "name", "") or "").strip().upper()
+        tag = "WP" if name.startswith("WP") else ("TT" if name.startswith("TT") else "")
+        if ble_device is not None and tag:
+            self._advertised_tag = tag
+        return tag
 
     def _raise_unknown_family_issue(self) -> None:
         """Say why no AUTH frames were sent, once, instead of failing silently.
