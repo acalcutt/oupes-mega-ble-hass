@@ -1,7 +1,13 @@
-# Changelog
-
 ## master
 
+* **Report a problem now writes the diagnostics file itself, and says so when your model is not in
+  our catalog.** One press produces `oupes_diagnostics_<entry>.json` in the Home Assistant config
+  folder - the same redacted payload as the menu item, no user id, device key or openId - and the
+  notification tells you the exact path, that nothing was uploaded, and that attaching it is your
+  choice. If the file cannot be written the report still goes ahead and the notification says why.
+  A product id the integration has never seen now gets a short section in the prepared issue saying
+  that an unknown family is the safe default rather than a fault, so the thread does not open with
+  "which model is this?".
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.4 - 2026-12-09
