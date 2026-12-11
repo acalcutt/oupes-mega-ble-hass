@@ -2,6 +2,16 @@
 
 ## master
 
+* **The authentication frames are no longer chosen by a guess.** The integration picked between the
+  WP (account identity) and TT (legacy) AUTH sequences from the product-id catalog alone, so any
+  model missing from that catalog was silently treated as "not WP" and handed the TT sequence. On
+  issue #41 a Guardian was briefly unlisted and received eleven TT AUTH frames every reconnect; it
+  then stopped streaming telemetry and needed a power cycle. The choice now uses the catalog, then
+  the family the station advertises in its Bluetooth name (`WP` / `TT`), and when neither
+  identifies it **no frames are sent at all** - a repair issue explains why and asks for a
+  diagnostics file. A missing sensor is recoverable; a station sent the wrong AUTH sequence is not.
+  Nothing changes for any catalogued model.
+* _...Add new stuff here..._
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.5 - 2026-12-11
