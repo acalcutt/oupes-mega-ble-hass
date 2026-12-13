@@ -2,6 +2,14 @@
 
 ## master
 
+* **The report button now asks for everything up front, in a list that cannot be scrolled past.**
+  A short "What to attach" section (diagnostics file, plus the vendor-app screenshot when readings
+  are wrong) sits directly under "What is wrong?", with the three-dot menu's *Download diagnostics*
+  offered as the fallback when the written file's path cannot be reached; and a new "Quick checks"
+  section asks the three questions that explain most silent stations - the phone still holding the
+  Bluetooth link, an asleep station, or a different Cleanergy account. Issue #48 arrived without
+  either file and without those answers, so every report now asks for them before we ask in the
+  thread. The notification points at the checks as well.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.6 - 2026-12-11

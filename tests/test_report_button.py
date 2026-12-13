@@ -51,11 +51,23 @@ def test_diagnostics_lists_the_silent_entities():
     assert "async_entries_for_config_entry" in diag
 
 
-def test_issue_body_asks_for_a_vendor_app_screen():
+def test_the_body_asks_for_a_vendor_app_screen_and_the_diagnostics_file():
     """New device families get mapped from the vendor app's own screen; the ask must be in
     the template so nobody has to request it mid-thread, and it must say it is read-only."""
     assert "vendor app's device page" in SRC
     assert "read-only" in SRC
+    assert "### What to attach" in SRC, "the asks must be near the top, not below the dumps"
+    assert "Download diagnostics" in SRC, "the menu fallback must be offered next to the file path"
+
+
+def test_the_body_carries_the_physical_checks():
+    """Issue #48 arrived without them: a station that is silent because the phone holds the
+    Bluetooth link, it is asleep, or it belongs to another account looks exactly like a
+    decoder bug (owner, 2026-12-13). The report must ask before we ask in the thread."""
+    assert "### Quick checks" in SRC
+    assert "one Bluetooth client at a time" in SRC
+    assert "Press the IoT button once" in SRC
+    assert "on the account you signed in" in SRC
 
 
 def test_state_snapshot_never_renders_attributes():
@@ -111,6 +123,9 @@ def test_report_url_also_reachable_as_plain_text():
     eats it (owner reported clicking doing nothing, 2026-12-05), the raw URL must still
     be copy-pasteable from the notification and from the repair issue."""
     assert "copy-paste if the above does not open: {url}" in SRC
+    # The notification tells the user nothing about the physical checks on its own; the
+    # issue body carries them, so the notification has to point at them (2026-12-13).
+    assert "quick checks worth doing first" in SRC
     # The notification message is plain Python string concatenation: a fragment that
     # mentions {url} without the f-prefix ships the literal placeholder (this is the
     # bug that made "clicking does nothing" true for every user, 2026-12-05).
