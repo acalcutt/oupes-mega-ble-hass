@@ -189,6 +189,33 @@ class OUPESReportProblemButton(ButtonEntity):
             "",
             "<!-- One or two lines: what did you expect, what happened instead? -->",
             "",
+            "### What to attach (two files)",
+            "",
+            (
+                "- **The diagnostics file**: this button just wrote it to "
+                f"`{diag_path}`. If you cannot reach that path, use **Settings -> Devices & "
+                "services -> OUPES -> the entry -> the three-dot menu -> Download diagnostics** "
+                "instead; it downloads the identical file to your browser. It is redacted - no "
+                "user id, no device key, no openId - so it is safe to publish."
+                if diag_path is not None
+                else "- **The diagnostics file**: **Settings -> Devices & services -> OUPES -> "
+                "the entry -> the three-dot menu -> Download diagnostics**. It is redacted - no "
+                "user id, no device key, no openId - so it is safe to publish."
+                + (f" (This button could not write one here: {diag_error})" if diag_error else "")
+            ),
+            "- **A screenshot of the vendor app's device page** when readings are wrong or "
+            "missing: the states the app shows (charge %, watts, voltages). It is read-only - it "
+            "changes nothing on the station - and stays private until you attach it yourself.",
+            "",
+            "### Quick checks (they explain most silent stations)",
+            "",
+            "- Turn the phone's Bluetooth off, or force-stop the Cleanergy app, while Home "
+            "Assistant connects. The station talks to one Bluetooth client at a time.",
+            "- Press the IoT button once if the station looks asleep. An idle station stops "
+            "answering.",
+            "- Make sure the station was added in the Cleanergy app on the account you signed in "
+            "with here.",
+            "",
             "### Context (filled in automatically - please leave it)",
             "",
             f"- Integration: **{version}**",
@@ -227,10 +254,8 @@ class OUPESReportProblemButton(ButtonEntity):
         body += [
             "### If this is a device family we don't know yet",
             "",
-            "A screenshot of the **vendor app's device page** (the states it shows: charge %, "
-            "voltages, watts) helps us map the protocol for this family. It is read-only - it "
-            "changes nothing on the station, and the screenshot stays private until you attach it "
-            "to this issue yourself. Nothing is uploaded by the integration; you choose what to post.",
+            "The **vendor app screenshot** asked for above is what maps a new family: it is "
+            "read-only and nothing is uploaded by the integration - you choose what to post.",
             "",
         ]
         body += [
@@ -313,7 +338,8 @@ class OUPESReportProblemButton(ButtonEntity):
                     "filled in.\n"
                     "2. Describe what is wrong in one or two lines.\n"
                     + (
-                        f"3. Attach the diagnostics file this button just wrote: `{diag_path}`\n"
+                        f"3. Attach the diagnostics file this button just wrote: `{diag_path}`"
+                        " (or the three-dot menu's Download diagnostics, same file)\n"
                         if diag_path is not None else
                         "3. Attach the diagnostics file: **Settings -> Devices & services -> "
                         "OUPES -> the entry -> Download diagnostics**\n"
@@ -322,6 +348,8 @@ class OUPESReportProblemButton(ButtonEntity):
                     )
                     + "   It is already redacted - no user id, no device key, no openId - and "
                     "makes most questions answerable in one round trip.\n\n"
+                    "The issue text also lists the quick checks worth doing first (phone "
+                    "Bluetooth, IoT button, account).\n\n"
                     "A banner with the same link is now on the integration page, under "
                     "**Settings -> Repairs**, so you can find this again.\n\n"
                     f"Already reported this station? Search first: "
