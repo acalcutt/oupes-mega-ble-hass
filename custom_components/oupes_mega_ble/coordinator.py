@@ -78,6 +78,7 @@ from .protocol import (
     KEEPALIVE_FIRST_DELAY,
     KEEPALIVE_INTERVAL,
     KEEPALIVE_PKT,
+    POKE_RESEND_TICKS,
     NOTIFY_CHAR_UUID,
     PACK_SOC_HOLD_S,
     SOC_PLAUSIBLE_MAX,
@@ -107,6 +108,31 @@ _SAMPLE_MEMORY: dict[str, tuple[deque, deque]] = {}
 # 2026-10-23).  An hour of (ts, Wh) pairs costs a few KB; sample timestamps are
 # time.monotonic(), so a cache from a previous HA process fails the window check
 # and is discarded rather than trusted.
+
+
+def disconnect_reason_name(reason: int | None) -> str:
+    """Human name for an HCI disconnect reason, so a diagnostics file answers the question.
+
+    A link can end because the station hung up (0x13) or because the radio stopped hearing it
+    (0x08 supervision timeout); the first is the station's decision, the second is range or a
+    wedged proxy. Issue #51 (2026-12-14, "it goes to sleep after ten minutes") could not be
+    told apart from its diagnostics because the reason was never recorded.
+    """
+    if reason is None:
+        return ""
+    return _DISCONNECT_REASONS.get(reason, f"unknown (0x{reason:02x})")
+
+
+_DISCONNECT_REASONS: dict[int, str] = {
+    0x05: "authentication failure",
+    0x06: "PIN or key missing",
+    0x08: "supervision timeout (radio lost the link)",
+    0x13: "remote user terminated (the station hung up)",
+    0x16: "local host terminated (we closed it)",
+    0x22: "LMP response timeout",
+    0x3B: "unacceptable connection parameters",
+    0x3E: "connection failed to establish",
+}
 
 
 def is_refusal(pkt: bytes) -> bool:
@@ -354,6 +380,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             "connects": 0,
             "reconnects": 0,
             "keepalives": 0,
+            "pokes": 0,
             "disconnects": 0,
             "link_up_since": None,
             "notifications": 0,
@@ -366,6 +393,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             "last_notification_ago_s": None,
             "link_uptime_s": None,
             "last_disconnect_after_s": None,
+            # Why the controller says the link ended, when bleak reports a reason: the
+            # difference between "the station hung up" (0x13) and "the radio lost it"
+            # (0x08 supervision timeout) decides whether the fix is ours or the station's.
+            # Issue #51 (2026-12-14) could not be answered from the file because this was
+            # not recorded.
+            "last_disconnect_reason": None,
+            "last_disconnect_reason_name": "",
             # Last frames the station actually sent, hex, newest last. RX only: the pairing
             # credentials (user id, key, openId) only ever travel host -> station, so a
             # received frame cannot carry them. This exists because a 2026-12-05 report had
@@ -1026,9 +1060,20 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             self.energy_samples.append((now, stored))
 
     async def _run_continuous_connection(self) -> None:
-        """Loop: connect -> run indefinitely -> reconnect after disconnect/error."""
-        _RECONNECT_DELAY = 30
+        """Loop: connect -> run indefinitely -> reconnect after disconnect/error.
+
+        The first retry is deliberately quick. A held link that ends (the station went idle,
+        the radio blipped) leaves the station's own idle timer running; waiting 30 s before
+        the next attempt is long enough for a WP station to stop advertising, and then every
+        later attempt fails against a device that is not there (issue #51, 2026-12-14 - a
+        station that "went to sleep after ten minutes and never came back"). So: 2 s, 5 s,
+        then 10 s, capped at 30 s while the station stays unreachable. A link that was up at
+        all resets the ramp, because the drop is then a fresh event, not a retry storm.
+        """
+        _RECONNECT_DELAYS = (2, 5, 10, 30)
+        attempt = 0
         while True:
+            connects_before = self.link_stats["connects"]
             try:
                 await self._connect_continuous()
             except asyncio.CancelledError:
@@ -1037,11 +1082,19 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 self.link_stats["connected"] = False
                 self.link_stats["link_up_since"] = None
                 self.link_stats["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
+                # No connection made at all -> back off. A link that came up and then
+                # ended starts the ramp over: the station is reachable, so retry fast.
+                if self.link_stats["connects"] == connects_before:
+                    attempt = min(attempt + 1, len(_RECONNECT_DELAYS) - 1)
+                else:
+                    attempt = 0
                 _LOGGER.warning(
                     "Continuous BLE error for %s: %s — reconnecting in %ds",
-                    self.address, exc, _RECONNECT_DELAY,
+                    self.address, exc, _RECONNECT_DELAYS[attempt],
                 )
-            await asyncio.sleep(_RECONNECT_DELAY)
+            else:
+                attempt = 0
+            await asyncio.sleep(_RECONNECT_DELAYS[attempt])
 
     async def _send_experimental_gates(self, client, disconnected_event) -> None:
         """Experimental gates, all default OFF (owner, 2026-12-05).
@@ -1121,7 +1174,7 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         current_slot = 1
         disconnected_event = asyncio.Event()
 
-        def on_disconnect(_client: BleakClient) -> None:
+        def on_disconnect(_client: BleakClient, *args) -> None:
             _LOGGER.debug("Continuous connection: %s disconnected", self.address)
             st = self.link_stats
             st["connected"] = False
@@ -1129,6 +1182,11 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if st.get("link_up_since") is not None:
                 st["last_disconnect_after_s"] = round(_time.monotonic() - st["link_up_since"], 1)
             st["link_up_since"] = None
+            # bleak hands the HCI reason over on recent versions; older ones pass only the
+            # client, in which case the fields stay empty rather than being invented.
+            reason = args[0] if args and isinstance(args[0], int) else None
+            st["last_disconnect_reason"] = reason
+            st["last_disconnect_reason_name"] = disconnect_reason_name(reason)
             disconnected_event.set()
 
         c_rolling_soc: list[int] = [-1]
@@ -1146,6 +1204,9 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         _push_snapshot_warned = [False]
         c_silent_warned: list[bool] = [False]
         c_unparsed_warned: list[bool] = [False]
+        # Counts keepalive ticks only, so the periodic poke burst is independent of how many
+        # notifications arrived in between.
+        c_poke_ticks: list[int] = [0]
 
         def _push_snapshot() -> None:
             """Publish the current attrs to HA. Event-loop thread only."""
@@ -1449,6 +1510,27 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                     )
                 except BleakError:
                     break
+
+                # The app's own poke frames, re-sent while the link is held. The option used
+                # to send them once per connect, which is not what the app does: it pokes
+                # repeatedly, and a station that "goes to sleep after ten minutes" is the
+                # symptom of a link the firmware does not count as activity (issue #51,
+                # 2026-12-14). Every POKE_RESEND_TICKS keepalive ticks = one poke burst.
+                if (
+                    self.entry.options.get(CONF_POKE_KEEPALIVE)
+                    and c_poke_ticks[0] % POKE_RESEND_TICKS == 0
+                ):
+                    for poke_pkt in (POKE_KEEPALIVE_FIRST, POKE_KEEPALIVE):
+                        self._note_exchange("tx", "poke", len(poke_pkt))
+                        self.link_stats["pokes"] += 1
+                        try:
+                            await client.write_gatt_char(
+                                WRITE_CHAR_UUID, poke_pkt, response=False
+                            )
+                            await asyncio.sleep(0.01)
+                        except BleakError:
+                            break
+                c_poke_ticks[0] += 1
 
                 if self._pending_command is not None:
                     cmd = self._pending_command
