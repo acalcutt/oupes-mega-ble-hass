@@ -257,7 +257,8 @@
     },
     "abort": {
       "already_configured": "This device is already configured.",
-      "reconfigure_successful": "Device updated successfully."
+      "reconfigure_successful": "Device updated successfully.",
+      "station_already_configured": "This station is already set up in Home Assistant. Open that entry and use **Configure** (the cog) instead of adding it again - two entries for one station fight over the same Bluetooth link, the station refuses the one whose key it does not hold, and you end up looking at the refused one. Do not delete and re-add: that renames your entities."
     },
     "error": {
       "must_confirm": "Tick the box to confirm you have saved the pairing code.",

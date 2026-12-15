@@ -1130,7 +1130,7 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             runtime_max = int(user_input.get(CONF_RUNTIME_MAX, ATTR78_RUNTIME_MAX))
             debug_attrs = user_input.get(CONF_DEBUG_ATTRS, False)
             debug_raw = user_input.get(CONF_DEBUG_RAW, False)
-            await self.async_set_unique_id(self._address)
+            await self.async_set_unique_id(self._address.strip().lower())
             self._abort_if_unique_id_configured()
             options = {
                 CONF_CONTINUOUS: continuous,
@@ -1212,8 +1212,33 @@ class OUPESMegaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
+    def _address_configured_elsewhere(self, address: str) -> bool:
+        """True when another config entry already owns this Bluetooth address.
+
+        Two entries for one station is not cosmetic: they take turns on a link only one client
+        can hold, the station refuses the one whose key it does not hold, and the user ends up
+        looking at the refused one (issue #48, 2026-12-14 - two entries on one MAC, one working
+        and one answering every AUTH with `03 80 01 01 01`).
+
+        Compared case-insensitively on purpose: ``_abort_if_unique_id_configured()`` compares the
+        unique_id exactly, so a lowercase discovery address and the same address typed in capitals
+        slipped past it and produced the duplicate.
+        """
+        wanted = str(address or "").strip().upper()
+        if not wanted:
+            return False
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if str(entry.data.get(CONF_ADDRESS) or "").strip().upper() == wanted:
+                return True
+        return False
+
     def _create_entry(self) -> FlowResult:
         """Create the config entry from what async_step_connection_settings stashed."""
+        address = str((self._pending_data or {}).get(CONF_ADDRESS) or "")
+        if self._address_configured_elsewhere(address):
+            # Reconfiguring the existing entry is the only safe repair - deleting and re-adding
+            # renames entities, which the README and the identity rules both forbid.
+            return self.async_abort(reason="station_already_configured")
         return self.async_create_entry(
             title=self._pending_title,
             data=self._pending_data,

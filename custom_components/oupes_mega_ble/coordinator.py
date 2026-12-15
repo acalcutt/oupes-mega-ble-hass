@@ -263,6 +263,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self.entry_id = entry_id
         self.entry = entry
         self._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
+        # Whether the repair issue is currently on screen. The poll path only raises it once per
+        # failed update; the continuous path asks every tick, so it needs to know not to re-create
+        # an issue that is already there (and to clear it when the station starts answering).
+        self._refusal_issue_active = False
         self.stale_timeout = timedelta(minutes=stale_timeout_minutes)
         self._pending_command: bytes | None = None
         # Only the WP family (Guardian / D5 V2) authenticates with the account-bound
@@ -812,14 +816,22 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             self.station_ownership = "vendor_app_or_other"
 
     def _clear_refusal_issue(self) -> None:
-        """Drop the repair issue once a poll actually succeeds."""
+        """Drop the repair issue once the station answers again.
+
+        Idempotent in both directions: the continuous path asks every keepalive tick, so a
+        clear has to be a no-op when no issue is showing rather than rewriting the registry.
+        """
+        if not self._refusal_issue_active:
+            return
+        self._refusal_issue_active = False
         if self._refusal_issue:
             ir.async_delete_issue(self.hass, DOMAIN, self._refusal_issue)
 
     def _raise_refusal_issue(self) -> None:
         """Make a rejected pairing visible in the UI instead of silently unavailable."""
-        if not self._refusal_issue:
+        if not self._refusal_issue or self._refusal_issue_active:
             return
+        self._refusal_issue_active = True
         ir.async_create_issue(
             self.hass,
             DOMAIN,
@@ -1327,6 +1339,11 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             if parsed:
                 self.link_stats["sequences_parsed"] += 1
                 self.link_stats["values_applied"] += len(parsed)
+                if self.refusal_seen:
+                    # It answered with real data, so the pairing is accepted now. The poll
+                    # path clears the same flag on a good update; continuous mode is the
+                    # mode issue #48 was running, and it never reached that code.
+                    self.refusal_seen = False
             else:
                 self.link_stats["sequences_empty"] += 1
             if parsed:
@@ -1474,6 +1491,15 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                 # correct: it remains the safety net that publishes even if the
                 # station ever answers a keepalive without notifying.
                 self.link_stats["keepalives"] += 1
+                # Surface a rejected pairing. The poll path raises this repair issue from its
+                # failed-update block; a continuous entry never goes there, so a station that
+                # answered every AUTH with `03 80 01 01 01` produced 36 refusal frames and no
+                # issue at all in issue #48 (2026-12-14). Both raise and clear live here now:
+                # refusal_seen is set on the frame and cleared as soon as a sequence parses.
+                if self.refusal_seen:
+                    self._raise_refusal_issue()
+                elif self._refusal_issue_active:
+                    self._clear_refusal_issue()
                 # A station that accepts the connection and answers nothing looks identical to a
                 # healthy link in every user-facing view: entities stay Unknown, no error is
                 # raised. Measured 2026-12-04 (issue #16, Mega/TT): connects 2, keepalives 2,
