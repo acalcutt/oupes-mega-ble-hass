@@ -18,6 +18,11 @@ NOTIFY_CHAR_UUID = "00002b10-0000-1000-8000-00805f9b34fb"  # notify
 KEEPALIVE_PKT          = bytes.fromhex("0180030254010000000000000000000000000076")
 KEEPALIVE_FIRST_DELAY  = 6.0   # seconds after init sequence completes
 KEEPALIVE_INTERVAL     = 10.0  # seconds between subsequent keepalives
+# With the poke option on, the app's poke frames are re-sent every this many keepalive
+# ticks (6 x 10 s = once a minute), not just once per connect: the app pokes repeatedly, and
+# a WP station that does not count a bare keepalive as "activity" goes back to sleep
+# (issue #51, 2026-12-14).
+POKE_RESEND_TICKS      = 6
 
 # Initialization sequence
 # The 11 packets below are sent to WRITE_CHAR_UUID immediately after

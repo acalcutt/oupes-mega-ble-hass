@@ -2,6 +2,15 @@
 
 ## master
 
+* **A held BLE link that ends is now repaired in two seconds, and the file says why it
+  ended.** Issue #51 reported a WP station that worked for about ten minutes and then went
+  unresponsive for good. Three defects made that hard to see and hard to survive: the
+  reconnect loop waited a flat 30 s after any drop (long enough for an idle station to stop
+  advertising), nothing recorded the HCI disconnect reason (so "the station hung up" 0x13 and
+  "the radio lost it" 0x08 looked identical), and the `poke_keepalive` option sent the app's
+  poke frames once per connect instead of repeatedly. The ramp is now 2 s / 5 s / 10 s / 30 s,
+  reset by any link that came up; `connection` carries `last_disconnect_reason` and a plain
+  name for it; and with the option on, the poke burst repeats once a minute on a held link.
 * **A DC 800 alternator charger no longer creates power-station controls.** It was catalogued
   under the generic series, so it got Car Port, AC Output, Breath Light, USB Output, Silent Mode
   and the standby timeouts - none of which that device answers - leaving eleven entities on
