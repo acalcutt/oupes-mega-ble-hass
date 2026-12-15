@@ -2,6 +2,13 @@
 
 ## master
 
+* **A station that advertises `WP` now gets the account-identity AUTH even when the catalog
+  files its product id under another family.** The product-id row for `xLtGhT` says S2 V2
+  (series `other`), so a Mega 2 V2 owner whose unit advertises `WP` was sent the legacy (TT)
+  AUTH: the station accepted the link, answered nothing, and every entity stayed `unknown`
+  (issue #51). The advertised name is the station's own claim about which family it speaks, so
+  it now outranks a non-Guardian catalog row; catalogued Guardians are unchanged, and an
+  uncatalogued `TT` station still gets the legacy sequence.
 * **The report button now asks for everything up front, in a list that cannot be scrolled past.**
   A short "What to attach" section (diagnostics file, plus the vendor-app screenshot when readings
   are wrong) sits directly under "What is wrong?", with the three-dot menu's *Download diagnostics*

@@ -63,6 +63,31 @@ def test_the_force_identity_override_still_wins():
     fn = fn[:fn.index("def _advertised_family")]
     assert "self._force_identity" in fn
     # ...but it is consulted after the evidence, never instead of it
-    assert fn.index('tag = self._advertised_family(ble_device)') < fn.index("if self._force_identity:")
-    # and the advertised-name lookup itself follows both catalog checks
-    assert fn.index('self.product_series != "unknown"') < fn.index('tag = self._advertised_family(ble_device)')
+    assert fn.index('if tag == "TT":') < fn.index("if self._force_identity:")
+    # and it comes after the catalog checks too
+    assert fn.index('self.product_series != "unknown"') < fn.index("if self._force_identity:")
+
+
+def test_an_advertised_wp_outranks_a_non_guardian_catalog_row():
+    """Issue #51 (2026-12-14): a Mega 2 V2 owner's unit advertises WP, but its product id
+    (``xLtGhT``) is filed as the S2 V2, series ``other``. The catalog row therefore sent the
+    legacy AUTH, the station accepted the link and streamed nothing. The advertisement is the
+    station's own claim about its family, so when it says WP the identity sequence is sent
+    even though the catalog says otherwise."""
+    fn = SRC[SRC.index("def init_sequence_for"):]
+    fn = fn[:fn.index("def _advertised_family")]
+    wp = fn.index('if tag == "WP":')
+    legacy = fn.index('if self.product_series != "unknown":')
+    assert wp < legacy, "an advertised WP must be decided before the catalog's legacy branch"
+    block = fn[wp:legacy]
+    assert 'open_id=self.open_id, user_id=self.user_id' in block
+
+
+def test_a_guardian_catalog_row_needs_no_advertisement():
+    """Nothing changes for catalogued Guardians: they were already on the identity path and
+    must stay there even when the advertisement is briefly missing."""
+    fn = SRC[SRC.index("def init_sequence_for"):]
+    fn = fn[:fn.index("def _advertised_family")]
+    ident = fn.index("if series_wants_identity(self.product_series):")
+    assert ident < fn.index('if tag == "WP":')
+
