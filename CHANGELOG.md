@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.7 - 2026-12-15
+
 * **A held BLE link that ends is now repaired in two seconds, and the file says why it
   ended.** Issue #51 reported a WP station that worked for about ten minutes and then went
   unresponsive for good. Three defects made that hard to see and hard to survive: the
@@ -33,7 +37,6 @@
   Bluetooth link, an asleep station, or a different Cleanergy account. Issue #48 arrived without
   either file and without those answers, so every report now asks for them before we ask in the
   thread. The notification points at the checks as well.
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.6 - 2026-12-11
 
