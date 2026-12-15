@@ -2,6 +2,13 @@
 
 ## master
 
+* **A DC 800 alternator charger no longer creates power-station controls.** It was catalogued
+  under the generic series, so it got Car Port, AC Output, Breath Light, USB Output, Silent Mode
+  and the standby timeouts - none of which that device answers - leaving eleven entities on
+  `unknown` for good (issue #50). It is now its own `charger` series: no station settings, no
+  output switches, no port power sensors. What it does publish (battery, temperatures, runtime,
+  stored energy, charge mode) is untouched, and its own `201-218` block is still unmapped,
+  pending the vendor-app screenshots the reporter offered.
 * **A station that advertises `WP` now gets the account-identity AUTH even when the catalog
   files its product id under another family.** The product-id row for `xLtGhT` says S2 V2
   (series `other`), so a Mega 2 V2 owner whose unit advertises `WP` was sent the legacy (TT)

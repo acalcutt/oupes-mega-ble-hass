@@ -174,7 +174,7 @@ MODEL_CATALOG: dict[str, tuple[str, str]] = {
     "LtQmdj": ("Mega 2 Pro", "guardian"),
     "95haDY": ("D5 V2", "guardian"),
     "xLtGhT": ("S2 V2", "other"),
-    "5cY3Mf": ("DC 800", "other"),
+    "5cY3Mf": ("DC 800", "charger"),
     "zcWgyE": ("LP350", "lp"),
     "fckIgv": ("LP700", "lp"),
     "ZlD25j": ("PB300", "portable"),
@@ -356,9 +356,34 @@ UPS_UNSUPPORTED_KEYS: frozenset[str] = frozenset({
 })
 
 
+# DC 800 / alternator chargers are not power stations: they have no AC, USB or 12 V output
+# to switch and no station settings. Measured on issue #50 (2026-12-14): the unit streams
+# dpids 2, 10, 66, 84, 105 and an unmapped block 201-218, and never answers the station
+# settings, so the generic series left eleven entities on `unknown` forever. The station
+# switches and numbers are already filtered by an empty SERIES_SETTINGS row; this set
+# covers the output switches and binary sensors, which are not.
+CHARGER_UNSUPPORTED_KEYS: frozenset[str] = frozenset({
+    "ac_output_switch",
+    "dc12v_output_switch",
+    "usb_output_switch",
+    "ac_output",           # binary sensors
+    "dc_output",
+    "usb_output",
+    "ac_output_power",     # the port power/voltage sensors
+    "total_output_power",
+    "dc_12v_output",
+    "usb_a_output",
+    "usb_c_output",
+})
+
+
 def unsupported_on_series(series: str, key: str) -> bool:
     """True when *key* is known to be absent from that series' payload."""
-    return series == "ups" and key in UPS_UNSUPPORTED_KEYS
+    if series == "ups":
+        return key in UPS_UNSUPPORTED_KEYS
+    if series == "charger":
+        return key in CHARGER_UNSUPPORTED_KEYS
+    return False
 
 
 def series_supports_key(series: str, key: str) -> bool:
@@ -378,6 +403,10 @@ SERIES_SETTINGS: dict[str, frozenset[int]] = {
     "lp":       frozenset({41, 45, 47, 49, 58, 63}),  # no XT90, no ECO
     "portable": frozenset({41, 45, 47, 49, 58, 63}),
     "ups":      frozenset({41, 45, 49, 58, 63}),
+    # A DC 800 / alternator charger answers none of the station settings (its own block is
+    # dpids 201-218, still unmapped), and an empty row means neither the setting switches
+    # nor the numbers are created for it - see CHARGER_UNSUPPORTED_KEYS for the rest.
+    "charger":  frozenset(),
     "other":    frozenset({41, 45, 49, 58, 63}),
     "unknown":  frozenset({41, 45, 49, 58, 63}),  # safe minimal set
 }
