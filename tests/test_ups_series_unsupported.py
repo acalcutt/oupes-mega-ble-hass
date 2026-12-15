@@ -22,12 +22,16 @@ from const import UPS_UNSUPPORTED_KEYS, unsupported_on_series  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "oupes_mega_ble"
 
 
-def test_ups_is_the_only_series_with_absent_fields():
+def test_ups_keys_do_not_leak_to_other_series():
+    """Only the UPS and the charger have absent-field lists; a power station must keep every
+    one of these entities. (The charger's own set is checked in test_charger_series.py.)"""
     assert unsupported_on_series("ups", "grid_input_power")
     assert unsupported_on_series("ups", "ac_output")
-    for series in ("guardian", "mega", "mega_1", "exodus", "lp", "portable", "other", "unknown"):
+    for series in ("guardian", "mega", "mega_1", "exodus", "lp", "portable", "other",
+                   "unknown", "charger"):
         assert not unsupported_on_series(series, "grid_input_power")
-        assert not unsupported_on_series(series, "ac_output")
+        assert not unsupported_on_series(series, "solar_input_power")
+        assert not unsupported_on_series(series, "total_input_power")
 
 
 def test_every_platform_filters_instead_of_hiding():
