@@ -2,6 +2,17 @@
 
 ## master
 
+* **A refused pairing now shows up as a repair issue in continuous mode, and a second entry for
+  one station is refused.** Issue #48 turned out to be two config entries on one Bluetooth
+  address: an older one the station accepted, and a newer one whose key it answered with
+  `03 80 01 01 01` every time. Two things let that get this far. `_raise_refusal_issue()` was
+  only called from the poll path, so a continuous entry produced 36 refusal frames and no
+  explanation at all - it is now raised and cleared from the continuous keepalive tick too, and
+  the flag resets as soon as a sequence parses. And the uniqueness check compared unique_ids
+  exactly, so a lowercase discovery address and the same address typed in capitals were treated
+  as different stations; every entry-creating path now compares the address itself,
+  case-insensitively, and aborts with a message that points at **Configure** rather than telling
+  anyone to delete and re-add.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.7 - 2026-12-15

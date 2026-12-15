@@ -26,6 +26,7 @@ def _bare_coordinator(entry_id="abc123", name="OUPES Guardian"):
     coord.address = "C0:5D:89:3E:B3:72"
     coord.refusal_seen = False
     coord._refusal_issue = f"station_refuses_key_{entry_id}" if entry_id else None
+    coord._refusal_issue_active = False
     return coord
 
 
@@ -53,7 +54,9 @@ def test_successful_poll_deletes_the_issue(monkeypatch):
     monkeypatch.setattr(C.ir, "async_delete_issue",
                         lambda hass, domain, issue_id: deleted.update(
                             domain=domain, issue_id=issue_id))
-    _bare_coordinator()._clear_refusal_issue()
+    coord = _bare_coordinator()
+    coord._refusal_issue_active = True   # it was showing; only then is there something to delete
+    coord._clear_refusal_issue()
     assert deleted == {"domain": C.DOMAIN, "issue_id": "station_refuses_key_abc123"}
 
 
@@ -83,3 +86,29 @@ def test_ownership_starts_unknown_and_flips_on_the_stations_answer():
     coord.station_ownership = "home_assistant"
     coord.note_refusal(bytes.fromhex("03 80 01 01 00") + bytes(15))
     assert coord.station_ownership == "home_assistant"
+
+
+def test_the_issue_is_raised_once_and_cleared_on_recovery(monkeypatch):
+    """Continuous mode asks every keepalive tick, so the raise has to be idempotent and the
+    clear has to drop the flag - otherwise the issue either floods the registry or never goes
+    away (issue #48: 36 refusal frames, continuous mode, no issue at all in the file)."""
+    created, deleted = [], []
+    monkeypatch.setattr(C.ir, "async_create_issue",
+                        lambda hass, domain, issue_id, **kw: created.append(issue_id))
+    monkeypatch.setattr(C.ir, "async_delete_issue",
+                        lambda hass, domain, issue_id: deleted.append(issue_id))
+
+    coord = _bare_coordinator()
+    coord._raise_refusal_issue()
+    coord._raise_refusal_issue()
+    coord._raise_refusal_issue()
+    assert created == ["station_refuses_key_abc123"], "one issue, not one per tick"
+
+    coord._clear_refusal_issue()
+    assert deleted == ["station_refuses_key_abc123"]
+    coord._clear_refusal_issue()
+    assert len(deleted) == 1, "clearing twice must not churn the registry"
+
+    # and it can be raised again after recovery
+    coord._raise_refusal_issue()
+    assert len(created) == 2
