@@ -878,12 +878,17 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
 
         The sequence is chosen from evidence, strongest first:
 
-        1. the product-id catalog (``guardian`` -> WP identity; any other *known* id ->
-           legacy). Every catalogued model therefore behaves exactly as it always has;
-        2. the name the station advertises: ``WP*`` -> identity, ``TT*`` -> legacy. That is
-           the same signal the config flow already uses to recognise the family, and it is
-           what makes this independent of the catalog being complete;
-        3. ``force_identity``, the owner's explicit override, when the name says nothing.
+        1. the product-id catalog (``guardian`` -> WP identity). Every catalogued Guardian
+           therefore behaves exactly as it always has;
+        2. the name the station advertises: ``WP*`` -> identity. This outranks a catalog row
+           that says something else, because the advertisement is the station's own claim
+           about which protocol family it speaks: ``xLtGhT`` is filed as the S2 V2 (series
+           ``other``) yet advertises WP and rejects the legacy sequence outright (issue #51,
+           2026-12-14 - a Mega 2 V2 owner got an accepted link and no data until the name was
+           believed over the catalog);
+        3. any other *known* catalog row -> legacy;
+        4. ``TT*`` advertised -> legacy, for a station the catalog has never seen;
+        5. ``force_identity``, the owner's explicit override, when none of the above applies.
 
         Only when *none* of those identifies the family is None returned, and the caller
         sends no frames and raises a repair issue. That refusal is deliberately narrow: the
@@ -895,18 +900,17 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         A station that is catalogued, or whose name says WP or TT, can never reach that
         branch - it always gets its frames.
         """
+        tag = self._advertised_family(ble_device)
         if series_wants_identity(self.product_series):
+            return build_init_sequence(
+                self._device_key, open_id=self.open_id, user_id=self.user_id
+            )
+        if tag == "WP":
             return build_init_sequence(
                 self._device_key, open_id=self.open_id, user_id=self.user_id
             )
         if self.product_series != "unknown":
             return build_init_sequence(self._device_key, open_id="", user_id=0)
-
-        tag = self._advertised_family(ble_device)
-        if tag == "WP":
-            return build_init_sequence(
-                self._device_key, open_id=self.open_id, user_id=self.user_id
-            )
         if tag == "TT":
             return build_init_sequence(self._device_key, open_id="", user_id=0)
         if self._force_identity:
