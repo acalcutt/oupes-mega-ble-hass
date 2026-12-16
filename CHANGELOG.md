@@ -2,6 +2,14 @@
 
 ## master
 
+* **The DC 800 alternator charger's own fields now have sensors.** The reporter walked through
+  the vendor app one setting at a time and compared frames, which maps its private dpid block
+  (issue #50): charger mode (Charge / Reverse Charge / Maintenance), reverse-charge on/off,
+  external battery voltage and current, reverse-charge power, maximum output power, starting
+  voltage, the connected station's voltage and the standby timeout. These entities exist only
+  on the `charger` series; the fields the reporter could not pin down (205-207, 210, 212, 213,
+  215-217) stay unmapped rather than guessed, and there is still no start/stop control - no
+  write opcode has been found yet.
 * **A refused pairing now shows up as a repair issue in continuous mode, and a second entry for
   one station is refused.** Issue #48 turned out to be two config entries on one Bluetooth
   address: an older one the station accepted, and a newer one whose key it answered with

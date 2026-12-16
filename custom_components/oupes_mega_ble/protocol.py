@@ -71,6 +71,19 @@ ATTR_MAP: dict[int, tuple[str, str]] = {
     54:  ("Unknown (attr 54)",       "raw"),
     84:  ("AC Output Control",       "bool"),
     105: ("Charge Mode",               "bool"),  # 1 = Fast Charge (factory default), 0 = Slow Charge
+    # DC 800 alternator charger block (issue #50, 2026-12-15). One field at a time was switched in
+    # the vendor app and the frames compared, so the meaning of each dpid below is measured, not
+    # guessed; fields the reporter could not pin down (205-207, 210, 212, 213, 215-217) stay
+    # unmapped on purpose.
+    201: ("Charger Mode",              "raw"),   # 1 Charge, 2 Reverse Charge, 4 Maintenance
+    202: ("Reverse Charge Active",     "bool"),  # 1 only while reverse charging
+    203: ("External Battery Voltage",  "V/10"),  # 13.2 V -> 132
+    204: ("Reverse Charge Power",      "W"),
+    208: ("Maximum Output Power",      "W"),     # the app's Max Output Power setting
+    209: ("Starting Voltage",          "V"),      # the app's Starting Voltage setting (whole volts)
+    211: ("External Battery Current",  "A/10"),  # 28.6 A -> 286, only while reverse charging
+    214: ("Connected Station Voltage", "V/10"),  # the receiving station's battery, 52.9 V -> 529
+    218: ("Standby Timeout",           "min"),    # 60 or 1440 seen
                                                     #   APK: DeviceSettingFragment clickFastCharge/clickSlowCharge -> Cmd3 DPID 105
                                                     #   S2_V2DetailFragment queries {105} via Cmd2 at initData()
                                                     #   Pre-conditions (APK): ledSw0==0 AND acInput==0 before toggling
