@@ -14,6 +14,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
+    UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfPower,
@@ -88,6 +89,22 @@ class OUPESSensorDescription(SensorEntityDescription):
 
 
 # -- Duration words ------------------------------------------------------------
+
+# -- DC 800 alternator charger (issue #50) -----------------------------------
+
+def charger_mode_text(value: int | None) -> str | None:
+    """dpid 201 on a DC 800: 1 Charge, 2 Reverse Charge, 4 Maintenance (reporter-measured).
+
+    The reporter marked this one "probably" - the three states were walked through in the
+    vendor app and these are the values that changed - so an unfamiliar number is shown as
+    such rather than coerced to the nearest mode.
+    """
+    if value is None:
+        return None
+    return {1: "Charge", 2: "Reverse Charge", 4: "Maintenance"}.get(
+        int(value), f"Unknown ({value})"
+    )
+
 
 def _hm_text(minutes: float | None) -> str | None:
     """Minutes -> '19h 11m' / '42m' text. Device-page durations in HA
@@ -371,6 +388,95 @@ SENSOR_DESCRIPTIONS: tuple[OUPESSensorDescription, ...] = (
         icon="mdi:battery-plus",
         state_class=SensorStateClass.MEASUREMENT,
     ),
+    # DC 800 alternator charger (issue #50, 2026-12-15). Its own dpid block 201-218, mapped by
+    # the reporter switching one setting at a time and comparing frames. Created only on the
+    # charger series (_CHARGER_ONLY_SENSOR_KEYS); no power station sends these dpids.
+    OUPESSensorDescription(
+        key="charger_mode",
+        attr=201,
+        name="Charger Mode",
+        icon="mdi:swap-horizontal",
+        value_fn=charger_mode_text,
+    ),
+    OUPESSensorDescription(
+        key="reverse_charge_active",
+        attr=202,
+        name="Reverse Charge",
+        icon="mdi:swap-vertical",
+        value_fn=lambda v: "On" if v else "Off",
+    ),
+    OUPESSensorDescription(
+        key="external_battery_voltage",
+        attr=203,
+        name="External Battery Voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        value_fn=lambda v: round(v / 10, 1),
+    ),
+    OUPESSensorDescription(
+        key="reverse_charge_power",
+        attr=204,
+        name="Reverse Charge Power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+    ),
+    OUPESSensorDescription(
+        key="max_output_power",
+        attr=208,
+        name="Maximum Output Power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+    ),
+    OUPESSensorDescription(
+        key="starting_voltage",
+        attr=209,
+        name="Starting Voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+    ),
+    OUPESSensorDescription(
+        key="external_battery_current",
+        attr=211,
+        name="External Battery Current",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        value_fn=lambda v: round(v / 10, 1),
+    ),
+    OUPESSensorDescription(
+        key="connected_station_voltage",
+        attr=214,
+        name="Connected Station Voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        value_fn=lambda v: round(v / 10, 1),
+    ),
+    OUPESSensorDescription(
+        key="standby_timeout",
+        attr=218,
+        name="Standby Timeout",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        icon="mdi:timer-outline",
+    ),
+)
+
+# Charger-only sensors: created only when the catalog series is "charger" (see `_wanted`).
+_CHARGER_ONLY_SENSOR_KEYS = frozenset(
+    {
+        "charger_mode",
+        "reverse_charge_active",
+        "external_battery_voltage",
+        "reverse_charge_power",
+        "max_output_power",
+        "starting_voltage",
+        "external_battery_current",
+        "connected_station_voltage",
+        "standby_timeout",
+    }
 )
 
 # -- Per-series display names for attr-6 (car port power) --------------------
@@ -1170,6 +1276,8 @@ async def async_setup_entry(
         if not wp_family and desc.key in _GUARDIAN_ONLY_SENSOR_KEYS:
             return False
         # A field the series never sends is not created at all (UPS_UNSUPPORTED_KEYS).
+        if series != "charger" and desc.key in _CHARGER_ONLY_SENSOR_KEYS:
+            return False
         return not unsupported_on_series(series, desc.key)
 
     immediate = []

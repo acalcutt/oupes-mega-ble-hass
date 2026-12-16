@@ -75,3 +75,52 @@ def test_every_platform_consults_the_filter():
     for name in ("sensor.py", "binary_sensor.py", "switch.py"):
         src = (ROOT / name).read_text(encoding="utf-8")
         assert "unsupported_on_series(series, desc.key)" in src, name
+
+
+def test_the_charger_dpid_block_is_mapped_with_measured_units():
+    """Issue #50 (2026-12-15): the reporter switched one setting at a time in the vendor app
+    and compared the frames. These are the dpids the comparison pinned down; the fields it
+    could not (205-207, 210, 212, 213, 215-217) stay unmapped on purpose."""
+    from protocol import ATTR_MAP
+
+    expected = {
+        201: ("Charger Mode", "raw"),
+        202: ("Reverse Charge Active", "bool"),
+        203: ("External Battery Voltage", "V/10"),
+        204: ("Reverse Charge Power", "W"),
+        208: ("Maximum Output Power", "W"),
+        209: ("Starting Voltage", "V"),
+        211: ("External Battery Current", "A/10"),
+        214: ("Connected Station Voltage", "V/10"),
+        218: ("Standby Timeout", "min"),
+    }
+    for dpid, pair in expected.items():
+        assert ATTR_MAP[dpid] == pair, dpid
+    for unmapped in (205, 206, 207, 210, 212, 213, 215, 216, 217):
+        assert unmapped not in ATTR_MAP, f"dpid {unmapped} was never confirmed"
+
+
+def test_charger_sensors_exist_and_only_on_the_charger_series():
+    src = (ROOT / "sensor.py").read_text(encoding="utf-8")
+    for key in ("charger_mode", "reverse_charge_active", "external_battery_voltage",
+                "reverse_charge_power", "max_output_power", "starting_voltage",
+                "external_battery_current", "connected_station_voltage",
+                "standby_timeout"):
+        assert f'key="{key}"' in src, key
+    assert '_CHARGER_ONLY_SENSOR_KEYS' in src
+    # the gate is consulted in _wanted, and only the charger series passes it
+    wanted = src[src.index("def _wanted("):]
+    assert 'series != "charger"' in wanted and "_CHARGER_ONLY_SENSOR_KEYS" in wanted
+
+
+def test_the_mode_enum_is_readable_and_never_coerced():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import conftest  # noqa: E402,F401
+    from custom_components.oupes_mega_ble import sensor as S
+
+    assert S.charger_mode_text(1) == "Charge"
+    assert S.charger_mode_text(2) == "Reverse Charge"
+    assert S.charger_mode_text(4) == "Maintenance"
+    assert S.charger_mode_text(3) == "Unknown (3)"
+    assert S.charger_mode_text(None) is None
