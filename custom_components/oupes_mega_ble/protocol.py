@@ -76,7 +76,7 @@ ATTR_MAP: dict[int, tuple[str, str]] = {
     # guessed; fields the reporter could not pin down (205-207, 210, 212, 213, 215-217) stay
     # unmapped on purpose.
     201: ("Charger Mode",              "raw"),   # 1 Charge, 2 Reverse Charge, 4 Maintenance
-    202: ("Reverse Charge Active",     "bool"),  # 1 only while reverse charging
+    202: ("Start Work",                "bool"),  # 1 while any mode is active, 0 when not (issue #50, 2026-12-16: the reporter corrected the earlier "reverse charge only" reading)
     203: ("External Battery Voltage",  "V/10"),  # 13.2 V -> 132
     204: ("Reverse Charge Power",      "W"),
     208: ("Maximum Output Power",      "W"),     # the app's Max Output Power setting

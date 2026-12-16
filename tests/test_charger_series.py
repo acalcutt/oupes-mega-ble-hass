@@ -85,7 +85,7 @@ def test_the_charger_dpid_block_is_mapped_with_measured_units():
 
     expected = {
         201: ("Charger Mode", "raw"),
-        202: ("Reverse Charge Active", "bool"),
+        202: ("Start Work", "bool"),
         203: ("External Battery Voltage", "V/10"),
         204: ("Reverse Charge Power", "W"),
         208: ("Maximum Output Power", "W"),
@@ -102,7 +102,7 @@ def test_the_charger_dpid_block_is_mapped_with_measured_units():
 
 def test_charger_sensors_exist_and_only_on_the_charger_series():
     src = (ROOT / "sensor.py").read_text(encoding="utf-8")
-    for key in ("charger_mode", "reverse_charge_active", "external_battery_voltage",
+    for key in ("charger_mode", "start_work_active", "external_battery_voltage",
                 "reverse_charge_power", "max_output_power", "starting_voltage",
                 "external_battery_current", "connected_station_voltage",
                 "standby_timeout"):
