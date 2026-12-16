@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.9 - 2026-12-16
+
 * **A switch or setting write now goes out at once on a live link instead of waiting for the
   next keepalive tick (up to 10 s).** Issue #51 reported output switches that flipped On and
   straight back to Off in the UI, with the port never actually switching. In continuous mode
@@ -16,7 +20,6 @@
   (label "Start Work"). The old name only ever existed in beta.8, so no one loses entity
   history. No value or scaling changed, and dpid 218 is confirmed as the standby timeout in
   minutes.
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.8 - 2026-12-16
 
