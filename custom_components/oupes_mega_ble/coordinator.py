@@ -269,6 +269,10 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         self._refusal_issue_active = False
         self.stale_timeout = timedelta(minutes=stale_timeout_minutes)
         self._pending_command: bytes | None = None
+        # Set by queue_command() so the continuous keepalive loop wakes at once instead of
+        # sleeping out the rest of KEEPALIVE_INTERVAL before sending the write (issue #51,
+        # 2026-12-16: a switch toggle was overwritten before the command ever went out).
+        self._command_event = asyncio.Event()
         # Only the WP family (Guardian / D5 V2) authenticates with the account-bound
         # config-net-info frames. A TT station (Mega family) gets the legacy sequence, and
         # sending it AUTH frames is not harmless: measured 2026-12-04 from a user report,
@@ -879,12 +883,13 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
         })
 
     def queue_command(self, command: bytes) -> None:
-        """Schedule a write command to be sent on the next BLE connection.
+        """Schedule a write command to be sent on the active BLE connection.
 
         Call async_request_refresh() immediately after to ensure the command
         is dispatched without waiting for the normal polling interval.
         """
         self._pending_command = command
+        self._command_event.set()
 
     # -- Continuous connection management -------------------------------------
 
@@ -1486,6 +1491,24 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
             # Keepalive + data-push loop - runs until disconnected or cancelled
             await asyncio.sleep(KEEPALIVE_FIRST_DELAY)
             while not disconnected_event.is_set():
+                # A queued write (switch, number, time) goes out at once on a live link,
+                # instead of waiting for the next keepalive tick - up to KEEPALIVE_INTERVAL
+                # later. Issue #51 (2026-12-16): the optimistic On was overwritten by the
+                # station's next telemetry while the write still sat in _pending_command, so
+                # every switch press looked like it bounced straight back.
+                if self._pending_command is not None:
+                    cmd = self._pending_command
+                    self._pending_command = None
+                    try:
+                        await client.write_gatt_char(
+                            WRITE_CHAR_UUID, cmd, response=False
+                        )
+                        self._note_exchange("tx", "queued_cmd", len(cmd))
+                    except BleakError as exc:
+                        _LOGGER.warning(
+                            "Command error (continuous) on %s: %s",
+                            self.address, exc,
+                        )
                 # Heartbeat push. With notification-driven pushes in place this
                 # mostly finds the throttle closed and does nothing, which is
                 # correct: it remains the safety net that publishes even if the
@@ -1558,25 +1581,22 @@ class OUPESMegaCoordinator(DataUpdateCoordinator):
                             break
                 c_poke_ticks[0] += 1
 
-                if self._pending_command is not None:
-                    cmd = self._pending_command
-                    self._pending_command = None
-                    try:
-                        await client.write_gatt_char(
-                            WRITE_CHAR_UUID, cmd, response=False
-                        )
-                    except BleakError as exc:
-                        _LOGGER.warning(
-                            "Command error (continuous) on %s: %s",
-                            self.address, exc,
-                        )
-
+                # Wait for the next tick, a queued command, or a disconnect - whichever is
+                # first. _command_event is what makes a switch press act within a second
+                # instead of up to KEEPALIVE_INTERVAL later (issue #51).
+                disc_wait = asyncio.create_task(disconnected_event.wait())
+                cmd_wait = asyncio.create_task(self._command_event.wait())
                 try:
-                    await asyncio.wait_for(
-                        disconnected_event.wait(), timeout=KEEPALIVE_INTERVAL
+                    await asyncio.wait(
+                        {disc_wait, cmd_wait},
+                        timeout=KEEPALIVE_INTERVAL,
+                        return_when=asyncio.FIRST_COMPLETED,
                     )
-                except asyncio.TimeoutError:
-                    pass
+                finally:
+                    for t in (disc_wait, cmd_wait):
+                        t.cancel()
+                    await asyncio.gather(disc_wait, cmd_wait, return_exceptions=True)
+                self._command_event.clear()
 
         except BleakError as exc:
             _LOGGER.debug(
