@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.8 - 2026-12-16
+
 * **The DC 800 alternator charger's own fields now have sensors.** The reporter walked through
   the vendor app one setting at a time and compared frames, which maps its private dpid block
   (issue #50): charger mode (Charge / Reverse Charge / Maintenance), reverse-charge on/off,
@@ -21,7 +25,6 @@
   as different stations; every entry-creating path now compares the address itself,
   case-insensitively, and aborts with a message that points at **Configure** rather than telling
   anyone to delete and re-add.
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.7 - 2026-12-15
 
