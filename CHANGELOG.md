@@ -2,6 +2,12 @@
 
 ## master
 
+* **DC 800 dpid 202 is "Start Work", not "Reverse Charge".** The reporter tested beta.8 and
+  corrected the reading: 202 is On in any active mode and Off otherwise, not something specific
+  to reverse charging. The entity is renamed from `reverse_charge_active` to `start_work_active`
+  (label "Start Work"). The old name only ever existed in beta.8, so no one loses entity
+  history. No value or scaling changed, and dpid 218 is confirmed as the standby timeout in
+  minutes.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.8 - 2026-12-16

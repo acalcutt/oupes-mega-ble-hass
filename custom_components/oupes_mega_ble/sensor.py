@@ -399,9 +399,9 @@ SENSOR_DESCRIPTIONS: tuple[OUPESSensorDescription, ...] = (
         value_fn=charger_mode_text,
     ),
     OUPESSensorDescription(
-        key="reverse_charge_active",
+        key="start_work_active",
         attr=202,
-        name="Reverse Charge",
+        name="Start Work",
         icon="mdi:swap-vertical",
         value_fn=lambda v: "On" if v else "Off",
     ),
@@ -468,7 +468,7 @@ SENSOR_DESCRIPTIONS: tuple[OUPESSensorDescription, ...] = (
 _CHARGER_ONLY_SENSOR_KEYS = frozenset(
     {
         "charger_mode",
-        "reverse_charge_active",
+        "start_work_active",
         "external_battery_voltage",
         "reverse_charge_power",
         "max_output_power",
