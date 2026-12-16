@@ -2,6 +2,14 @@
 
 ## master
 
+* **A switch or setting write now goes out at once on a live link instead of waiting for the
+  next keepalive tick (up to 10 s).** Issue #51 reported output switches that flipped On and
+  straight back to Off in the UI, with the port never actually switching. In continuous mode
+  `queue_command()` only stashed the packet until the keepalive loop's next iteration, while
+  the station's telemetry (every ~1 s) and the optimistic update overwrote each other before
+  the write left. The loop now wakes immediately when a command is queued. Whether this
+  station's firmware honours the USB/DC output bits at all is a separate question that the
+  reporter's next diagnostics will answer.
 * **DC 800 dpid 202 is "Start Work", not "Reverse Charge".** The reporter tested beta.8 and
   corrected the reading: 202 is On in any active mode and Off otherwise, not something specific
   to reverse charging. The entity is renamed from `reverse_charge_active` to `start_work_active`
