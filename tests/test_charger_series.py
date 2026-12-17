@@ -181,3 +181,24 @@ def test_the_writable_dpids_are_accepted_by_the_parser():
 
     for dpid in (202, 208, 209, 218):
         assert dpid in SETTING_DPIDS, dpid
+
+
+def test_power_station_setting_entities_are_suppressed_for_the_charger():
+    """Issue #50, 2026-12-17: after beta.10 the reporter still saw Silent Mode, Breath Light,
+    Screen Timeout, Machine Standby and AC Output Standby as Unavailable rows - old setting
+    entities created while the charger was filed under "other". They were missing from
+    CHARGER_UNSUPPORTED_KEYS, so the hide pass skipped them."""
+    for key in ("silent_mode", "breath_light", "screen_timeout", "machine_standby",
+                "ac_standby", "night_mode", "output_port_memory", "wifi_standby",
+                "usb_car_standby", "xt90_standby", "ac_eco_mode", "dc_eco_mode",
+                "ac_eco_threshold", "dc_eco_threshold", "ac_eco_time", "dc_eco_time",
+                "ac_charge_power", "energy_backup_reserve",
+                "upper_charge_limit", "lower_discharge_limit"):
+        assert unsupported_on_series("charger", key), key
+        assert key in CHARGER_UNSUPPORTED_KEYS
+
+
+def test_the_charger_own_controls_are_not_suppressed():
+    for key in ("charger_start_work", "charger_max_output_power",
+                "charger_starting_voltage", "charger_standby_timeout"):
+        assert not unsupported_on_series("charger", key), key

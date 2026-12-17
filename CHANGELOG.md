@@ -2,6 +2,12 @@
 
 ## master
 
+* **The remaining power-station rows on a DC 800 are hidden.** After beta.10 the reporter
+  still saw Silent Mode, Breath Light, Screen Timeout, Machine Standby and AC Output Standby
+  as Unavailable rows: they are old *setting* entities created while the charger was filed
+  under `other`, and `CHARGER_UNSUPPORTED_KEYS` only listed the output switches and port
+  sensors, so the hide pass skipped them. Every station setting key is now in that set (the
+  charger's own `charger_*` controls deliberately are not).
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.10 - 2026-12-17

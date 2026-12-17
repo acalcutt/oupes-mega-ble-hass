@@ -363,17 +363,43 @@ UPS_UNSUPPORTED_KEYS: frozenset[str] = frozenset({
 # switches and numbers are already filtered by an empty SERIES_SETTINGS row; this set
 # covers the output switches and binary sensors, which are not.
 CHARGER_UNSUPPORTED_KEYS: frozenset[str] = frozenset({
+    # output switches and binary sensors
     "ac_output_switch",
     "dc12v_output_switch",
     "usb_output_switch",
-    "ac_output",           # binary sensors
+    "ac_output",
     "dc_output",
     "usb_output",
-    "ac_output_power",     # the port power/voltage sensors
+    # the port power/voltage sensors
+    "ac_output_power",
     "total_output_power",
     "dc_12v_output",
     "usb_a_output",
     "usb_c_output",
+    # every power-station setting entity. A charger had some of these created while it was
+    # still filed under "other" (issue #50, 2026-12-17: the hide pass left Silent Mode, Breath
+    # Light, Screen Timeout, Machine Standby and AC Output Standby as Unavailable rows).
+    # The charger's real controls (charger_* keys) are deliberately NOT listed here.
+    "ac_charge_power",
+    "ac_eco_mode",
+    "ac_eco_threshold",
+    "ac_eco_time",
+    "ac_standby",
+    "breath_light",
+    "dc_eco_mode",
+    "dc_eco_threshold",
+    "dc_eco_time",
+    "energy_backup_reserve",
+    "lower_discharge_limit",
+    "machine_standby",
+    "night_mode",
+    "output_port_memory",
+    "screen_timeout",
+    "silent_mode",
+    "upper_charge_limit",
+    "usb_car_standby",
+    "wifi_standby",
+    "xt90_standby",
 })
 
 
