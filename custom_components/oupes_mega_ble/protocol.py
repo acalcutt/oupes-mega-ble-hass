@@ -651,6 +651,9 @@ TLV_TAG_NUMERIC = 0x02
 # tests/test_mega1_original_settings.py keeps the two in step.
 SETTING_DPIDS: frozenset[int] = frozenset({
     27, 41, 45, 46, 47, 48, 49, 58, 60, 63, 64, 65, 66, 67, 105, 106, 110, 111, 112, 113, 114, 115,
+    # DC 800 alternator charger writable settings (issue #50): Start Work, Max Output Power,
+    # Starting Voltage, Standby Timeout.
+    202, 208, 209, 218,
 })
 _SETTING_DPIDS = SETTING_DPIDS
 _NUMERIC_TAG_ATTRS = frozenset(ATTR_MAP) | frozenset(EXT_BATTERY_MAP) | _SETTING_DPIDS

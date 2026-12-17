@@ -16,12 +16,18 @@ from homeassistant.components.number import (
     NumberMode,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfPower, UnitOfTime
+from homeassistant.const import UnitOfElectricPotential, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import entity_uid, DOMAIN, series_from_product_id, SERIES_SETTINGS
+from .const import (
+    entity_uid,
+    DOMAIN,
+    series_from_product_id,
+    SERIES_SETTINGS,
+    CHARGER_WRITABLE_DPIDS,
+)
 from .coordinator import OUPESMegaCoordinator
 from .protocol import build_setting_command, sane_percent_limit
 from .sensor import _device_info
@@ -231,6 +237,47 @@ NUMBER_DESCRIPTIONS: tuple[OUPESNumberDescription, ...] = (
         native_max_value=3600,
         native_step=30,
     ),
+    # -- DC 800 alternator charger (issue #50, 2026-12-16) -------------------
+    # Only created on the charger series (CHARGER_WRITABLE_DPIDS). The app writes these three
+    # straight into their dpids, so the same Cmd3 write the power stations use is the first
+    # thing to try - unconfirmed on this hardware until the reporter tests it.
+    OUPESNumberDescription(
+        key="charger_max_output_power",
+        dpid=208,
+        name="Maximum Output Power",
+        icon="mdi:flash",
+        device_class=NumberDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=1000,
+        native_step=10,
+    ),
+    OUPESNumberDescription(
+        key="charger_starting_voltage",
+        dpid=209,
+        name="Starting Voltage",
+        icon="mdi:flash-outline",
+        device_class=NumberDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=60,
+        native_step=1,
+    ),
+    OUPESNumberDescription(
+        key="charger_standby_timeout",
+        dpid=218,
+        name="Standby Timeout",
+        icon="mdi:timer-outline",
+        device_class=NumberDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        mode=NumberMode.BOX,
+        native_min_value=0,
+        native_max_value=1440,
+        native_step=1,
+        note="The app has one standby timeout per mode; this register reflects whichever mode is running.",
+    ),
 )
 
 
@@ -306,6 +353,10 @@ async def async_setup_entry(
     coordinator: OUPESMegaCoordinator = hass.data[DOMAIN][entry.entry_id]
     series = series_from_product_id(coordinator.product_id)
     supported_dpids = SERIES_SETTINGS.get(series, SERIES_SETTINGS["unknown"])
+    if series == "charger":
+        # The charger answers none of the station settings, so its row is empty; its own
+        # writable dpids are listed separately (issue #50).
+        supported_dpids = CHARGER_WRITABLE_DPIDS
 
     async_add_entities(
         OUPESMegaNumber(coordinator, desc, entry)

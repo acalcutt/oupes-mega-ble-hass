@@ -386,6 +386,17 @@ def unsupported_on_series(series: str, key: str) -> bool:
     return False
 
 
+# DC 800 / charger series: the dpids the vendor app writes directly, so number / switch entities
+# can be offered for them. Kept separate from SERIES_SETTINGS["charger"] (empty on purpose: the
+# coordinator queries no station settings for this series): these only say which writable
+# entities exist, not what gets queried.
+#   202  Start Work on/off (experimental: the app may use a command frame instead of a write)
+#   208  Maximum Output Power (W)
+#   209  Starting Voltage (V)
+#   218  Standby Timeout (min)
+CHARGER_WRITABLE_DPIDS: frozenset[int] = frozenset({202, 208, 209, 218})
+
+
 def series_supports_key(series: str, key: str) -> bool:
     """False when that series must not create *key* at all."""
     return not unsupported_on_series(series, key)

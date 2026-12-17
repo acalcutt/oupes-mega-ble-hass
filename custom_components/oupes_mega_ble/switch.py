@@ -18,7 +18,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import entity_uid, DOMAIN, series_from_product_id, SERIES_SETTINGS, unsupported_on_series
+from .const import (
+    entity_uid,
+    DOMAIN,
+    series_from_product_id,
+    SERIES_SETTINGS,
+    unsupported_on_series,
+    CHARGER_WRITABLE_DPIDS,
+)
 from .coordinator import OUPESMegaCoordinator
 from .protocol import (
     OUTPUT_AC_BIT,
@@ -225,6 +232,17 @@ SETTING_SWITCH_DESCRIPTIONS: tuple[OUPESSettingSwitchDescription, ...] = (
         on_value=3,
         off_value=0,
     ),
+    # DC 800 alternator charger (issue #50, 2026-12-16). The app's Start Work toggle; 202
+    # follows it (On in any active mode), but whether the station accepts a plain dpid write
+    # for it is unconfirmed - the reporter could not find a write opcode. Experimental.
+    OUPESSettingSwitchDescription(
+        key="charger_start_work",
+        dpid=202,
+        name="Start Work",
+        icon="mdi:play-circle-outline",
+        on_value=1,
+        off_value=0,
+    ),
 )
 
 
@@ -332,8 +350,11 @@ async def async_setup_entry(
         and not unsupported_on_series(series, desc.key)
     ]
 
-    # Setting switches are filtered by the device's model series.
+    # Setting switches are filtered by the device's model series. The charger has no station
+    # settings row (it answers none of them) but does have its own writable dpids (issue #50).
     supported_dpids = SERIES_SETTINGS.get(series, SERIES_SETTINGS["unknown"])
+    if series == "charger":
+        supported_dpids = CHARGER_WRITABLE_DPIDS
     entities.extend(
         OUPESSettingSwitch(coordinator, desc, entry)
         for desc in SETTING_SWITCH_DESCRIPTIONS
