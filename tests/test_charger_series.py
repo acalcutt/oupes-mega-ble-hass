@@ -148,3 +148,36 @@ def test_the_beta8_key_is_migrated_to_start_work():
     assert '"reverse_charge_active": "start_work_active"' in fn
     assert "new_unique_id=new_uid" in fn
     assert "_async_migrate_renamed_keys(hass, entry)" in init
+
+
+def test_the_charger_gets_controls_for_its_writable_dpids_only():
+    """Issue #50, 2026-12-16: the reporter could read the charger but not set anything. The app
+    writes 208 (Max Output Power), 209 (Starting Voltage) and 218 (Standby Timeout) straight
+    into their dpids; 202 (Start Work) is tried too, marked experimental because the app may use
+    a command frame instead of a write. Nothing else becomes writable on this series."""
+    from const import CHARGER_WRITABLE_DPIDS
+
+    assert CHARGER_WRITABLE_DPIDS == frozenset({202, 208, 209, 218})
+    # the queried-settings row stays empty: these are write targets, not things to poll
+    assert SERIES_SETTINGS["charger"] == frozenset()
+
+    number = (ROOT / "number.py").read_text(encoding="utf-8")
+    for dpid in (208, 209, 218):
+        assert f"dpid={dpid}" in number, dpid
+    assert number.count("CHARGER_WRITABLE_DPIDS") >= 2, "both import and setup must use it"
+    setup = number[number.index("async def async_setup_entry"):]
+    assert 'series == "charger"' in setup and "CHARGER_WRITABLE_DPIDS" in setup
+
+    switch = (ROOT / "switch.py").read_text(encoding="utf-8")
+    assert "dpid=202" in switch
+    assert switch.count("CHARGER_WRITABLE_DPIDS") >= 2
+    sw_setup = switch[switch.index("async def async_setup_entry"):]
+    assert 'series == "charger"' in sw_setup and "CHARGER_WRITABLE_DPIDS" in sw_setup
+
+
+def test_the_writable_dpids_are_accepted_by_the_parser():
+    """The decoder only accepts dpids in _NUMERIC_TAG_ATTRS (SETTING_DPIDS or ATTR_MAP)."""
+    from protocol import SETTING_DPIDS
+
+    for dpid in (202, 208, 209, 218):
+        assert dpid in SETTING_DPIDS, dpid

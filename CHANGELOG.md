@@ -2,6 +2,13 @@
 
 ## master
 
+* **The DC 800's settings become writable controls.** Issue #50's reporter could read the
+  charger but not change anything. The charger series now gets three number entities -
+  Maximum Output Power (dpid 208), Starting Voltage (209) and Standby Timeout (218, minutes) -
+  and an experimental Start Work switch on dpid 202. All four use the same Cmd3 dpid write the
+  power-station settings already use, which is unconfirmed on this hardware until the reporter
+  tests it; the app may use a command frame for Start Work instead. The queried-settings row
+  stays empty, and the writable dpids are listed separately in `CHARGER_WRITABLE_DPIDS`.
 * **Older DC 800 installs: the old power-station rows are hidden and the renamed beta.8 entity
   is carried over.** Issue #50's reporter updated to the charger series and still saw AC Output,
   Car Port, USB Output, Silent Mode, Breath Light, Screen Timeout and the standby numbers as
