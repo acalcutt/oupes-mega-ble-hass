@@ -137,6 +137,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # address-based, so a future re-add no longer renames every entity.
     _async_migrate_unique_ids(hass, entry)
     _async_restore_legacy_object_ids(hass, entry)
+    _async_migrate_renamed_keys(hass, entry)
 
     coordinator = OUPESMegaCoordinator(
         hass, address, name,
@@ -291,8 +292,9 @@ def _async_hide_retired_entities(
     firmware that starts reporting the field later would find its history still attached.
     """
     series = series_from_product_id(product_id)
-    if series != "ups":
-        return
+    # Any series with an absent-field list is covered: the UPS (since 1.4.37) and the DC 800
+    # charger (issue #50, 2026-12-16 - a charger that had been filed as "other" kept its
+    # station switches after the series change, as Unavailable rows nobody could remove).
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         key = entity.unique_id.split("_", 1)[-1]
@@ -342,6 +344,36 @@ def _async_migrate_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> int:
             )
     if changed:
         _LOGGER.info("OUPES: migrated %d entity unique_ids to the address-based form", changed)
+    return changed
+
+
+def _async_migrate_renamed_keys(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Move registry rows whose key was renamed between releases onto the new unique_id.
+
+    beta.8 shipped the DC 800's dpid 202 as ``reverse_charge_active``; beta.9 renamed it to
+    ``start_work_active`` ("Start Work", issue #50). Without this the old row stays in the
+    registry as a permanently Unavailable entity beside the new one. Renaming the row keeps
+    the entity id and its history attached to the entity the user actually sees.
+    """
+    renamed = {"reverse_charge_active": "start_work_active"}
+    registry = er.async_get(hass)
+    changed = 0
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        for old, new in renamed.items():
+            if not item.unique_id.endswith("_" + old):
+                continue
+            new_uid = item.unique_id[: -len(old)] + new
+            try:
+                registry.async_update_entity(item.entity_id, new_unique_id=new_uid)
+                changed += 1
+            except Exception as exc:  # noqa: BLE001 - a clash must not break setup
+                _LOGGER.warning(
+                    "OUPES: could not rename %s to %s (%s); leaving it as it was",
+                    item.entity_id, new_uid, type(exc).__name__,
+                )
+            break
+    if changed:
+        _LOGGER.info("OUPES: moved %d renamed entity rows to their new unique_id", changed)
     return changed
 
 

@@ -124,3 +124,27 @@ def test_the_mode_enum_is_readable_and_never_coerced():
     assert S.charger_mode_text(4) == "Maintenance"
     assert S.charger_mode_text(3) == "Unknown (3)"
     assert S.charger_mode_text(None) is None
+
+
+def test_upgrade_hides_the_old_power_station_rows():
+    """Issue #50, 2026-12-16: the reporter's DC 800 page kept AC Output, Car Port, USB Output,
+    Silent Mode, Breath Light, Screen Timeout and the two standby numbers as Unavailable rows
+    after the charger series landed - the hide pass returned early for every series but UPS."""
+    init = (ROOT / "__init__.py").read_text(encoding="utf-8")
+    body = init[init.index("def _async_hide_retired_entities"):]
+    body = body[:body.index("\nasync def ", 1)]
+    assert 'if series != "ups":' not in body, "the ups-only guard is what kept the charger rows"
+    assert "unsupported_on_series(series, key)" in body
+    assert "disabled_by=er.RegistryEntryDisabler.INTEGRATION" in body
+
+
+def test_the_beta8_key_is_migrated_to_start_work():
+    """beta.8 shipped dpid 202 as reverse_charge_active; beta.9 renamed it. Without the rename
+    migration the old row sits beside the new one as a permanently Unavailable entity."""
+    init = (ROOT / "__init__.py").read_text(encoding="utf-8")
+    assert "def _async_migrate_renamed_keys(" in init
+    fn = init[init.index("def _async_migrate_renamed_keys("):]
+    fn = fn[:fn.index("def _async_restore_legacy_object_ids")]
+    assert '"reverse_charge_active": "start_work_active"' in fn
+    assert "new_unique_id=new_uid" in fn
+    assert "_async_migrate_renamed_keys(hass, entry)" in init
