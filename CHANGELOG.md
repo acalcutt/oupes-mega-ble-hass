@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.10 - 2026-12-17
+
 * **The DC 800's settings become writable controls.** Issue #50's reporter could read the
   charger but not change anything. The charger series now gets three number entities -
   Maximum Output Power (dpid 208), Starting Voltage (209) and Standby Timeout (218, minutes) -
@@ -17,7 +21,6 @@
   `reverse_charge_active` row created by beta.8 is moved to the renamed `start_work_active`
   unique_id, so it keeps its entity id and history instead of sitting beside the new "Start Work"
   sensor as another Unavailable row.
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.9 - 2026-12-16
 
