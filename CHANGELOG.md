@@ -2,6 +2,14 @@
 
 ## master
 
+* **Older DC 800 installs: the old power-station rows are hidden and the renamed beta.8 entity
+  is carried over.** Issue #50's reporter updated to the charger series and still saw AC Output,
+  Car Port, USB Output, Silent Mode, Breath Light, Screen Timeout and the standby numbers as
+  `Unavailable`: the hide pass that disables rows a series no longer provides returned early for
+  every series except UPS. It now runs for any series with an absent-field list. And the
+  `reverse_charge_active` row created by beta.8 is moved to the renamed `start_work_active`
+  unique_id, so it keeps its entity id and history instead of sitting beside the new "Start Work"
+  sensor as another Unavailable row.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.9 - 2026-12-16

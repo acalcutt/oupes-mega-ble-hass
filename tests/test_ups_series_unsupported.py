@@ -62,8 +62,10 @@ def test_upgrades_hide_the_old_rows_instead_of_deleting_them():
     assert "disabled_by=er.RegistryEntryDisabler.INTEGRATION" in body
     assert "async_remove" not in body          # never deletes: history stays attached
     assert "_LOGGER.info(" in body             # and it is never silent
-    # narrow: only the series and keys the filter already knows about
-    assert 'if series != "ups":' in body
+    # narrow: only keys the series' own filter lists (unsupported_on_series is False for every
+    # series without an absent-field list); the old "ups only" guard is gone because the charger
+    # needed the same hiding for rows created while it was still filed under "other" (issue #50).
+    assert 'if series != "ups":' not in body
     assert "unsupported_on_series(series, key)" in body
 
 
