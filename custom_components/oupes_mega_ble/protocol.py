@@ -167,6 +167,13 @@ OUTPUT_AC_BIT    = 0x01   # bit 0 - AC inverter output
 OUTPUT_DC12V_BIT = 0x02   # bit 1 - DC 12 V cigarette-lighter output
 OUTPUT_USB_BIT   = 0x04   # bit 2 - USB-A / USB-C combined output
 
+# Product ids whose attr-1 output bitmask uses a different USB bit from the Mega default (0x04).
+# Measured on xLtGhT (S2 V2 / Mega 2 V2, issue #51, 2026-12-23): the station's own local cloud
+# path uses 1 = AC, 2 = car port, 8 = USB (oupes_local 0.8.3, github.com/ryanbytes/ha-oupes-mega2).
+# Writing 0x04 on that model toggles nothing, which is why the USB switch never turned the port
+# on. Everything else observed so far keeps 0x04.
+USB_OUTPUT_BIT_BY_PRODUCT: dict[str, int] = {"xLtGhT": 0x08}
+
 
 def _crc8(data: bytes) -> int:
     """CRC-8 (SMBUS) over `data` using polynomial 0x07, init 0x00."""

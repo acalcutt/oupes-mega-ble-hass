@@ -31,6 +31,7 @@ from .protocol import (
     OUTPUT_AC_BIT,
     OUTPUT_DC12V_BIT,
     OUTPUT_USB_BIT,
+    USB_OUTPUT_BIT_BY_PRODUCT,
     build_output_command,
     build_setting_command,
 )
@@ -324,6 +325,25 @@ class OUPESSettingSwitch(CoordinatorEntity[OUPESMegaCoordinator], SwitchEntity):
         super()._handle_coordinator_update()
 
 
+def _resolve(desc: OUPESSwitchDescription, series: str, product_id: str) -> OUPESSwitchDescription:
+    """Per-device name/icon and bit overrides for one switch description.
+
+    The USB group is the one place where the bit itself can differ: the Mega layout uses bit 2
+    (0x04), while xLtGhT (S2 V2 / Mega 2 V2) uses bit 3 (0x08) - see
+    ``protocol.USB_OUTPUT_BIT_BY_PRODUCT`` (issue #51, 2026-12-23).
+    """
+    if desc.key == "dc12v_output_switch" and series in _DC_OUTPUT_NAMES:
+        return replace(desc, name=_DC_OUTPUT_NAMES[series])
+    if desc.key == "usb_output_switch":
+        usb_bit = USB_OUTPUT_BIT_BY_PRODUCT.get(str(product_id or ""))
+        if usb_bit is not None:
+            return replace(desc, bit=usb_bit)
+        if series in _USB_OUTPUT_NAMES:
+            name, icon = _USB_OUTPUT_NAMES[series]
+            return replace(desc, name=name, icon=icon)
+    return desc
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -333,18 +353,10 @@ async def async_setup_entry(
     coordinator: OUPESMegaCoordinator = hass.data[DOMAIN][entry.entry_id]
     series = series_from_product_id(coordinator.product_id)
 
-    def _resolve(desc: OUPESSwitchDescription) -> OUPESSwitchDescription:
-        if desc.key == "dc12v_output_switch" and series in _DC_OUTPUT_NAMES:
-            return replace(desc, name=_DC_OUTPUT_NAMES[series])
-        if desc.key == "usb_output_switch" and series in _USB_OUTPUT_NAMES:
-            name, icon = _USB_OUTPUT_NAMES[series]
-            return replace(desc, name=name, icon=icon)
-        return desc
-
     # Output switches: AC and the 12V/car group on every model; the USB-group
     # switch only where the firmware actually honours it (see _USB_OUTPUT_NAMES).
     entities: list[SwitchEntity] = [
-        OUPESMegaSwitch(coordinator, _resolve(desc), entry)
+        OUPESMegaSwitch(coordinator, _resolve(desc, series, coordinator.product_id), entry)
         for desc in SWITCH_DESCRIPTIONS
         if not (desc.key == "usb_output_switch" and series in _SERIES_WITHOUT_USB_SWITCH)
         and not unsupported_on_series(series, desc.key)
