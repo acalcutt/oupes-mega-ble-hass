@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0-beta.12 - 2026-12-24
+
 * **The USB output bit is per product id now: `xLtGhT` (S2 V2 / Mega 2 V2) uses bit 3 (0x08),
   not the Mega default bit 2 (0x04).** Issue #51's reporter confirmed the layout through the
   station's local cloud path (`oupes_local 0.8.3`): 1 = AC, 2 = car port, 8 = USB. Writing 0x04
@@ -13,7 +17,6 @@
   already existed, so it stayed as an Unavailable row after beta.11 (issue #50, 2026-12-18).
   It is now in `CHARGER_UNSUPPORTED_KEYS`, so the hide pass disables it; the live Start Work
   sensor is unaffected.
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.11 - 2026-12-17
 
