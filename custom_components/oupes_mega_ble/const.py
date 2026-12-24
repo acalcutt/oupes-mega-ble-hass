@@ -396,6 +396,9 @@ CHARGER_UNSUPPORTED_KEYS: frozenset[str] = frozenset({
     "output_port_memory",
     "screen_timeout",
     "silent_mode",
+    # the beta.8 name of dpid 202 (renamed to start_work_active in beta.9): an orphan row from
+    # that rename can remain when the new unique_id already exists (issue #50, 2026-12-18)
+    "reverse_charge_active",
     "upper_charge_limit",
     "usb_car_standby",
     "wifi_standby",

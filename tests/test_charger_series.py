@@ -202,3 +202,13 @@ def test_the_charger_own_controls_are_not_suppressed():
     for key in ("charger_start_work", "charger_max_output_power",
                 "charger_starting_voltage", "charger_standby_timeout"):
         assert not unsupported_on_series("charger", key), key
+
+
+def test_the_beta8_orphan_key_is_also_suppressed():
+    """Issue #50, 2026-12-18: after beta.11 the only row left was an Unavailable "Reverse
+    Charge". The beta.8 row's unique_id could not be renamed when the beta.9+ start_work_active
+    entity already existed, so the hide pass has to cover the old key too."""
+    assert unsupported_on_series("charger", "reverse_charge_active")
+    assert "reverse_charge_active" in CHARGER_UNSUPPORTED_KEYS
+    # ...and it must not stop the live sensor key from being created
+    assert not unsupported_on_series("charger", "start_work_active")
