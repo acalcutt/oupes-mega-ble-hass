@@ -2,6 +2,12 @@
 
 ## master
 
+* **The USB output bit is per product id now: `xLtGhT` (S2 V2 / Mega 2 V2) uses bit 3 (0x08),
+  not the Mega default bit 2 (0x04).** Issue #51's reporter confirmed the layout through the
+  station's local cloud path (`oupes_local 0.8.3`): 1 = AC, 2 = car port, 8 = USB. Writing 0x04
+  on that model toggles nothing, which is why its USB switch never turned the port on. The
+  override lives in `protocol.USB_OUTPUT_BIT_BY_PRODUCT` and is applied in `switch._resolve`;
+  every other model keeps 0x04.
 * **The last orphaned DC 800 row (beta.8's "Reverse Charge") is hidden too.** The beta.8 key
   `reverse_charge_active` could not be renamed to `start_work_active` when the later entity
   already existed, so it stayed as an Unavailable row after beta.11 (issue #50, 2026-12-18).
