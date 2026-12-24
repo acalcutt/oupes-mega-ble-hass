@@ -2,6 +2,11 @@
 
 ## master
 
+* **The last orphaned DC 800 row (beta.8's "Reverse Charge") is hidden too.** The beta.8 key
+  `reverse_charge_active` could not be renamed to `start_work_active` when the later entity
+  already existed, so it stayed as an Unavailable row after beta.11 (issue #50, 2026-12-18).
+  It is now in `CHARGER_UNSUPPORTED_KEYS`, so the hide pass disables it; the live Start Work
+  sensor is unaffected.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.11 - 2026-12-17
