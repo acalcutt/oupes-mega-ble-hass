@@ -2,6 +2,10 @@
 
 ## master
 
+* _...Add new stuff here..._
+
+## 2.2.0 - 2026-12-30
+
 * **2.2.0 is the first stable release of the 2.2 line** - the same code as 2.2.0-beta.12; the full
   detail of every change is in the beta sections below. The main points:
   * **Stations:** Mega 1 multi-packet replies decode correctly (Battery Charge no longer misreads or
@@ -25,7 +29,6 @@
     reporting; the report button asks for the diagnostics file and the vendor-app screenshot up
     front, plus the three physical checks.
   * **USB output on `xLtGhT`** uses bit 3 (0x08) on the attr-1 bitmask instead of the Mega 0x04.
-* _...Add new stuff here..._
 
 ## 2.2.0-beta.12 - 2026-12-24
 
