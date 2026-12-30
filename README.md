@@ -1,7 +1,8 @@
 # OUPES Power Station BLE - Home Assistant integration
 
 A Home Assistant integration for OUPES power stations (**Mega**, **Guardian**, **D5 V2**,
-**Exodus**, **LP**), the **UPS** family, and the expansion battery packs connected to them. It talks
+**Exodus**, **LP**), the **UPS** family, the **DC 800** alternator charger, the **S2 V2**
+(also sold as Mega 2 V2), and the expansion battery packs connected to them. It talks
 to the station directly over Bluetooth, or over your LAN for the Mega family. Once the station is
 set up, nothing goes through the vendor cloud.
 
@@ -20,18 +21,21 @@ The full list of entities is in the [integration reference](custom_components/ou
 | Series | Models | How well tested |
 |--------|--------|-----------------|
 | **Guardian** | **Guardian 6000 V2** | Maintained and tested here on real hardware |
-| | Guardian 6000 (V1), HP2500, D5 V2, D5 6000 Plus | Recognised, not tested on hardware. V1 owners: see the [field-test checklist](docs/FIELD-TEST-ORIGINAL-GUARDIAN.md) |
+| | Guardian 6000 (V1), HP2500, D5 V2, D5 V2 Pro, D5 6000 Plus, Mega 2 Pro | Recognised, not tested on hardware. V1 owners: see the [field-test checklist](docs/FIELD-TEST-ORIGINAL-GUARDIAN.md) |
 | **Mega** | Mega 1, Mega 2, Mega 3, Mega 5 | Long-standing support from the original project |
 | **Exodus** | Exodus 1200, Exodus 1500, Exodus 2400, S024 Lite, S1 Lite | Recognised, not tested on hardware |
-| **Other** | S2 V2, DC 800, LP350, LP700, PB300, UPS 1200, UPS 1800 | Recognised, not tested on hardware |
+| **DC 800** | DC 800 alternator charger | Reported working on real hardware (readings); its settings controls are not accepted yet |
+| **UPS** | UPS 800, UPS 1200, UPS 1800 | Recognised, not tested on hardware |
+| **Other** | S2 V2 (also sold as Mega 2 V2), S1 V2, S3 V2, S2 V2 Lite, S3 V2 Lite, LP350, LP700, PB300, IPS, 3-in-1, 3-in-1 Simple, HUB | Recognised; S2 V2 / Mega 2 V2 confirmed by a reporter |
 
 "Recognised" means the integration knows the product ID and applies that series' entities and
 settings, but nobody here has confirmed it on that model. If yours is one of those, a
 [compatibility report](https://github.com/acalcutt/oupes-mega-ble-hass/issues/new/choose) is very
 welcome, whether it works or not.
 
-You can tell the two Bluetooth families apart by the name the station advertises: Guardian / D5 V2
-stations show up as **`WP`**, Mega stations as **`TT`**. They are set up differently (see below).
+You can tell the two Bluetooth families apart by the name the station advertises: the Guardian /
+D5 V2 family shows up as **`WP`** (the S2 V2 / Mega 2 V2 does too), older Mega stations as **`TT`**.
+They are set up differently (see below).
 
 ## Installation
 
