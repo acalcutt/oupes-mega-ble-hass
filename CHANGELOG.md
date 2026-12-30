@@ -2,6 +2,29 @@
 
 ## master
 
+* **2.2.0 is the first stable release of the 2.2 line** - the same code as 2.2.0-beta.12; the full
+  detail of every change is in the beta sections below. The main points:
+  * **Stations:** Mega 1 multi-packet replies decode correctly (Battery Charge no longer misreads or
+    sticks at 32 %); Mega 2 Pro "Total Input Power" no longer repeats a stale charge figure; a
+    station that advertises `WP` gets the account-identity AUTH even when its product id is filed
+    under another family (the `xLtGhT` Mega 2 V2 / S2 V2 case); the LAN session fills attributes
+    Bluetooth never sends.
+  * **Bluetooth reliability:** the AUTH sequence is chosen from evidence (catalog, then the
+    advertised family) and refused when unknown instead of guessed; a dropped link is retried
+    after 2 s instead of 30 s; the HCI disconnect reason is recorded; with poke keepalive on the
+    app's poke frames repeat while the link is held; a queued switch or setting write goes out at
+    once; a refused pairing raises a repair issue in continuous mode too; a second config entry
+    for the same station is refused.
+  * **DC 800 alternator charger (`5cY3Mf`):** its own `charger` series with no power-station
+    controls; its dpid 201-218 fields mapped (Charger Mode, Start Work, External Battery Voltage
+    and Current, Reverse Charge Power, Maximum Output Power, Starting Voltage, Connected Station
+    Voltage, Standby Timeout); controls for the writable ones (208, 209, 218 and an experimental
+    Start Work switch on 202 - the station has not applied these writes in field testing so far);
+    old power-station rows hidden on upgrade.
+  * **Entities and reporting:** retired entities come back on their own when their field starts
+    reporting; the report button asks for the diagnostics file and the vendor-app screenshot up
+    front, plus the three physical checks.
+  * **USB output on `xLtGhT`** uses bit 3 (0x08) on the attr-1 bitmask instead of the Mega 0x04.
 * _...Add new stuff here..._
 
 ## 2.2.0-beta.12 - 2026-12-24
