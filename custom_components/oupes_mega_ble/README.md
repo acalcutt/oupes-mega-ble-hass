@@ -800,7 +800,8 @@ python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi_2.4GHz" --psk 
 python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi" --psk "MyPassword" --region wp-cn
 ```
 
-The legacy AUTH implementation carries SSID/password data in the 0x01 handshake:
+The legacy AUTH implementation carries SSID/password data in the 0x01 handshake
+(reverse-engineered from Cleanergy app btsnoop captures):
 
 | Packet | Index | Legacy content |
 |--------|-------|----------------|
