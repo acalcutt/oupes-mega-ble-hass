@@ -764,22 +764,44 @@ All `debug_info/` paths are relative to the repo root (`oupes-mega-ble-hass/`).
 
 ### WiFi provisioning
 
-The OUPES Mega 1 has an on-board ESP32 WiFi module. The Cleanergy app
-provisions WiFi credentials over BLE during the AUTH (0x01) handshake —
-the SSID and password are encoded into the first three AUTH packets alongside
-the device key.
+The OUPES Mega 1 has an on-board ESP32 WiFi module. WiFi credentials are
+provisioned over BLE with the verified config-net CMD1 protocol, not the older
+AUTH (0x01) handshake. The Home Assistant integration sends a bind command,
+then the credentials, and waits for the device's CMD12 join status.
 
-`pair_device.py` supports WiFi provisioning via `--ssid` and `--psk`:
+Use `ble_confignet.py` for standalone provisioning:
 
 ```powershell
-# Pair + provision WiFi in one step
+# Provision WiFi with the existing key
+python debug_info/ble_confignet.py <MAC> --key <key> --ssid "MyWiFi_2.4GHz" --psk "MyPassword"
+
+# A target access point may be specified when changing networks
+python debug_info/ble_confignet.py <MAC> --key <key> --ssid "MyWiFi_2.4GHz" --psk "MyPassword" --bssid "AA:BB:CC:DD:EE:FF"
+```
+
+The SSID limit is 32 UTF-8 bytes and the password limit is 64 UTF-8 bytes.
+The setup and reconfigure flows accept an optional access-point BSSID. When
+changing networks, provide the target router/AP's BSSID if the device does not
+join with the zero-BSSID default. The standalone script accepts the same option.
+
+#### Legacy AUTH provisioning
+
+`pair_device.py` remains available for BLE-only pairing and for the older
+WiFi provisioning experiment:
+
+```powershell
+# Pair in BLE-only mode
+python debug_info/pair_device.py <MAC> --key <key>
+
+# Legacy AUTH WiFi provisioning
 python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi_2.4GHz" --psk "MyPassword"
 
 # Specify a different server region (default: wp-cn)
-python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi" --psk "pass123" --region wp-cn
+python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi" --psk "MyPassword" --region wp-cn
 ```
 
-**WiFi AUTH packet layout** (reverse-engineered from Cleanergy app btsnoop captures):
+The legacy AUTH implementation carries SSID/password data in the 0x01 handshake
+(reverse-engineered from Cleanergy app btsnoop captures):
 
 | Pkt | Index | Content |
 |-----|-------|---------|
@@ -798,6 +820,11 @@ When `--ssid` / `--psk` are omitted, the standard BLE-only AUTH is sent
 and WiFi remains unconfigured.
 
 **Limits:** SSID max 32 chars, password max 17 chars.
+
+This older mode is retained for compatibility and field comparison. It is
+superseded for WiFi provisioning by `ble_confignet.py` and the config-net CMD1
+path, which support UTF-8 SSIDs, 64-byte passwords, and an optional BSSID.
+The legacy script limits SSIDs to 32 characters and passwords to 17 characters.
 
 > **Note:** After the device accepts the WiFi credentials over BLE, it
 > attempts to connect to the specified network. The device connects outbound

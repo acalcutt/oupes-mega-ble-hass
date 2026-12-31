@@ -89,12 +89,14 @@
           "device_key": "Device Key (10 hex characters)",
           "wifi_ssid": "WiFi Network Name (SSID)",
           "wifi_psk": "WiFi Password",
+          "wifi_bssid": "Access Point BSSID (optional)",
           "go_back": "← Go back and choose a different method"
         },
         "data_description": {
           "device_key": "A random key has been pre-filled. You can keep it or enter your own 10-character hex key.",
           "wifi_ssid": "Only used to hand your network to the station so the **vendor app and cloud** can reach it. Home Assistant keeps using Bluetooth afterwards, so leaving this blank costs you nothing. **Not available on Guardian / D5 V2 stations.**",
           "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses.",
+          "wifi_bssid": "Optional. Enter the target access point MAC (for example, AA:BB:CC:DD:EE:FF). May be needed when switching networks.",
           "go_back": "Check this and click Submit to return to the method selection screen."
         }
       },
@@ -159,7 +161,8 @@
           "device_key": "Device Key",
           "rerun_pairing": "Re-run BLE pairing (requires pairing mode)",
           "wifi_ssid": "WiFi Network Name (SSID)",
-          "wifi_psk": "WiFi Password"
+          "wifi_psk": "WiFi Password",
+          "wifi_bssid": "Access Point BSSID (optional)"
         },
         "data_description": {
           "name": "Shown in Home Assistant. Changing it does not rename existing entities.",
@@ -167,7 +170,8 @@
           "device_key": "The existing 10-character hex key is pre-filled. Keep it to re-pair as the same device; change it only if you want to program a new key.",
           "rerun_pairing": "Runs the full claim sequence (about 20 seconds). The device must be in pairing mode. Leave unchecked to only re-send credentials.",
           "wifi_ssid": "Only used to hand your network to the station so the **vendor app and cloud** can reach it. Home Assistant keeps using Bluetooth afterwards, so leaving this blank costs you nothing. **Not available on Guardian / D5 V2 stations.**",
-          "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses."
+          "wifi_psk": "Password for the network named above. Same caveat: it configures the station's own connection for the vendor app, not the connection Home Assistant uses.",
+          "wifi_bssid": "Optional. Target AP MAC in AA:BB:CC:DD:EE:FF format. May be required when changing networks."
         }
       },
       "reconfigure_pairing": {
@@ -252,8 +256,8 @@
       }
     },
     "progress": {
-      "pairing": "Pairing with the device over Bluetooth… This takes about 20 seconds.",
-      "provisioning_wifi": "Sending credentials to the device over Bluetooth… This takes about 15 seconds."
+      "pairing": "Pairing with the device over Bluetooth… This takes about 20 seconds. Wi-Fi setup, if requested, can take up to 60 more seconds.",
+      "provisioning_wifi": "Sending credentials to the device over Bluetooth… This can take up to 60 seconds."
     },
     "abort": {
       "already_configured": "This device is already configured.",
@@ -270,6 +274,7 @@
       "cloud_login_failed": "Cloud login failed. Check the email and password, and make sure this is the account the station was added to. You can also go back and try a different method.",
       "confirm_required": "Tick the box to confirm the station is factory-reset.",
       "invalid_address": "Invalid Bluetooth MAC address format. Use XX:XX:XX:XX:XX:XX.",
+      "invalid_bssid": "Enter a valid access point BSSID (for example, AA:BB:CC:DD:EE:FF).",
       "invalid_device_key": "Device key must be exactly 10 hexadecimal characters (e.g. bd236b1695).",
       "invalid_open_id": "openId must be at most 32 characters - it is written into a fixed-size field of the authentication packet.",
       "invalid_user_id": "That is not a usable user ID. It is the numeric id of the Cleanergy account the station was paired with, and it is not shown anywhere in the Cleanergy app. An existing entry in Home Assistant reports it - open the cog on the OUPES card, then Configure - and a vendor password login returns it as `uid`.",
@@ -277,6 +282,12 @@
       "pairing_device_not_found": "Device not found via Bluetooth. Make sure the device is powered on, in range, and in pairing mode (hold IoT button 5 seconds until rapid flash).",
       "pairing_timeout": "Pairing did not complete. Try again — make sure the device is in pairing mode (hold IoT button 5 seconds until rapid flash). The device may need a moment after the reset before it accepts pairing.",
       "wifi_unsupported_guardian": "Guardian / D5 V2 stations cannot be handed WiFi credentials over Bluetooth. The frame that carries your account identity and the frame that carries a network name are two different packets, and the station only accepts the identity one - so filling this in is what breaks the pairing. Leave it blank: Home Assistant talks Bluetooth, and the station does not need WiFi to work. If this appeared while reconfiguring, clear the network fields or tick *Re-run BLE pairing*.",
+      "wifi_provisioning_device_not_found": "Device not found via Bluetooth. Make sure it is powered on, Bluetooth is enabled, and it is in range. A factory reset is not needed to send Wi-Fi credentials.",
+      "wifi_provisioning_connection_failed": "Could not connect to the device over Bluetooth. Make sure no other app (e.g. Cleanergy) is connected and Bluetooth is enabled on the device. A factory reset is not needed.",
+      "wifi_provisioning_timeout": "The device did not acknowledge the Wi-Fi credentials over Bluetooth. Check the stored device key, Wi-Fi name and password, and that the network is 2.4 GHz. A factory reset is not needed.",
+      "wifi_provisioning_invalid_credentials": "The SSID must be at most 32 UTF-8 bytes and the Wi-Fi password at most 64 UTF-8 bytes.",
+      "wifi_ssid_too_long": "SSID must be at most 32 UTF-8 bytes.",
+      "wifi_psk_too_long": "Wi-Fi password must be at most 64 UTF-8 bytes.",
       "tcp_host_required": "Enter the station's IP address or hostname.",
       "tcp_port_invalid": "The port must be between 1 and 65535. Most stations use 5555.",
       "tcp_device_id_required": "Enter the device id from the vendor cloud record.",
