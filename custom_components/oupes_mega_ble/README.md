@@ -774,12 +774,50 @@ Use `ble_confignet.py` for standalone provisioning:
 ```powershell
 # Provision WiFi with the existing key
 python debug_info/ble_confignet.py <MAC> --key <key> --ssid "MyWiFi_2.4GHz" --psk "MyPassword"
+
+# A target access point may be specified when changing networks
+python debug_info/ble_confignet.py <MAC> --key <key> --ssid "MyWiFi_2.4GHz" --psk "MyPassword" --bssid "AA:BB:CC:DD:EE:FF"
 ```
 
 The SSID limit is 32 UTF-8 bytes and the password limit is 64 UTF-8 bytes.
 The setup and reconfigure flows accept an optional access-point BSSID. When
 changing networks, provide the target router/AP's BSSID if the device does not
 join with the zero-BSSID default. The standalone script accepts the same option.
+
+#### Legacy AUTH provisioning
+
+`pair_device.py` remains available for BLE-only pairing and for the older
+WiFi provisioning experiment:
+
+```powershell
+# Pair in BLE-only mode
+python debug_info/pair_device.py <MAC> --key <key>
+
+# Legacy AUTH WiFi provisioning
+python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi_2.4GHz" --psk "MyPassword"
+
+# Specify a different server region (default: wp-cn)
+python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi" --psk "MyPassword" --region wp-cn
+```
+
+The legacy AUTH implementation carries SSID/password data in the 0x01 handshake:
+
+| Packet | Index | Legacy content |
+|--------|-------|----------------|
+| 0 | `0x00` | `[2]` = `0x01`, `[3]` = `0x99` + password length, `[4:19]` = SSID first 15 characters |
+| 1 | `0x01` | `[2:19]` = SSID remaining characters, null-padded |
+| 2 | `0x02` | `[2:19]` = WiFi password, null-padded |
+| 3–5 | `0x03`–`0x05` | Zero payload |
+| 6 | `0x06` | Length header, device key, token prefix |
+| 7 | `0x07` | Token bytes 5–21 |
+| 8 | `0x08` | Token bytes 22–29, rest zero |
+| 9 | `0x89` | Server region code, such as `wp-cn` |
+| 10 | `0x80` | Negotiation close, as in BLE-only pairing |
+
+This older mode is retained for compatibility and field comparison. It is
+superseded for WiFi provisioning by `ble_confignet.py` and the config-net CMD1
+path, which support UTF-8 SSIDs, 64-byte passwords, and an optional BSSID.
+The legacy script limits SSIDs to 32 characters and passwords to 17 characters.
 
 > **Note:** After the device accepts the WiFi credentials over BLE, it
 > attempts to connect to the specified network. The device connects outbound
