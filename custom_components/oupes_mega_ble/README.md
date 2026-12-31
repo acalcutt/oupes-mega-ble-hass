@@ -803,17 +803,23 @@ python debug_info/pair_device.py <MAC> --key <key> --ssid "MyWiFi" --psk "MyPass
 The legacy AUTH implementation carries SSID/password data in the 0x01 handshake
 (reverse-engineered from Cleanergy app btsnoop captures):
 
-| Packet | Index | Legacy content |
-|--------|-------|----------------|
-| 0 | `0x00` | `[2]` = `0x01`, `[3]` = `0x99` + password length, `[4:19]` = SSID first 15 characters |
-| 1 | `0x01` | `[2:19]` = SSID remaining characters, null-padded |
-| 2 | `0x02` | `[2:19]` = WiFi password, null-padded |
+| Pkt | Index | Content |
+|-----|-------|---------|
+| 0 | `0x00` | `[2]`=0x01, `[3]`=0x99+len(psk), `[4:19]`=SSID first 15 chars |
+| 1 | `0x01` | `[2:19]`=SSID remaining chars (null-padded) |
+| 2 | `0x02` | `[2:19]`=WiFi password (null-padded) |
 | 3–5 | `0x03`–`0x05` | Zero payload |
-| 6 | `0x06` | Length header, device key, token prefix |
-| 7 | `0x07` | Token bytes 5–21 |
-| 8 | `0x08` | Token bytes 22–29, rest zero |
-| 9 | `0x89` | Server region code, such as `wp-cn` |
-| 10 | `0x80` | Negotiation close, as in BLE-only pairing |
+| 6 | `0x06` | `[2:4]`=length header, `[4:14]`=key, `[14:19]`=token prefix |
+| 7 | `0x07` | `[2:19]`=token bytes 5–21 |
+| 8 | `0x08` | `[2:10]`=token bytes 22–29, rest zeros |
+| 9 | `0x89` | `[4:9]`=region code (e.g., `wp-cn`) |
+| 10 | `0x80` | Negotiation close (same as BLE-only) |
+
+When `--ssid` / `--psk` are omitted, the standard BLE-only AUTH is sent
+(packets 0–1 filled with `0x01` padding, packets 7–8 and 0x89 all zeros),
+and WiFi remains unconfigured.
+
+**Limits:** SSID max 32 chars, password max 17 chars.
 
 This older mode is retained for compatibility and field comparison. It is
 superseded for WiFi provisioning by `ble_confignet.py` and the config-net CMD1
